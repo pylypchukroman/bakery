@@ -10,7 +10,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <>
       <header style={{ display: "flex", gap: "1rem", alignItems: "center", padding: "1rem" }}>
-        <strong>{organization.name}</strong>
+        <Link href="/">
+          <strong>{organization.name}</strong>
+        </Link>
+        {ctx.role === "org_admin" && <Link href="/settings">Settings</Link>}
         <span>{ctx.role}</span>
         <nav style={{ display: "flex", gap: "1rem" }}>
           <Link href="/">Home</Link>
