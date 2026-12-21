@@ -3,15 +3,8 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { actionFailure, parseInput } from "@/server/actions";
-import {
-  confirmNewCustomer,
-  importOrderSheet,
-  matchCustomerName,
-  matchProductName,
-  previewOrderSheet,
-  type ImportBatch,
-  type OrderSheetPreview,
-} from "@/server/orders";
+import { confirmNewCustomer, matchCustomerName, matchProductName } from "@/server/catalog";
+import { importOrderSheet, previewOrderSheet, type ImportBatch, type OrderSheetPreview } from "@/server/orders";
 import { requirePageContext } from "@/server/page-context";
 
 export type PreviewResult = { preview: OrderSheetPreview } | { error: string };
