@@ -202,10 +202,14 @@ async function plan(
     group.orderRef ??= row.orderRef;
     group.lines.push({ productId: item!.id, quantity: row.quantity, notes: row.notes });
   }
+  // Rows with a row error: list their unknown names too, so fixing the row
+  // errors never reveals new problems, and let them take part in the Order checks.
   for (const row of sheet.rejectedRows) {
-    const buyer = resolve.customer(row.customerName);
-    if (!buyer) continue;
+    const buyer = row.customerName ? resolve.customer(row.customerName) : undefined;
     const item = row.productName ? resolve.product(row.productName) : undefined;
+    if (row.customerName && !buyer) unknownCustomers.add(row.customerName);
+    if (row.productName && !item) unknownProducts.add(row.productName);
+    if (!buyer || !row.deliveryDate) continue;
     groupFor(buyer, row.deliveryDate).rows.push({ ...row, productKey: item?.id ?? null, hasRowError: true });
   }
 

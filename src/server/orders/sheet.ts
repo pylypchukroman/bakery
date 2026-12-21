@@ -29,10 +29,13 @@ export type SheetRow = {
 };
 
 /**
- * A row with a row error that still names a Customer and Delivery Date: the
- * cells that did parse, so the Order checks can still see it.
+ * A row with a row error that still names a Customer or Product: the cells that
+ * did parse, so the preview can list its unknown names and, when it has a
+ * Customer and Delivery Date, the Order checks can still see it.
  */
-export type RejectedRow = Pick<SheetRow, "row" | "deliveryDate" | "customerName" | "orderRef"> & {
+export type RejectedRow = Pick<SheetRow, "row" | "orderRef"> & {
+  deliveryDate: string | null;
+  customerName: string | null;
   productName: string | null;
   source: OrderSource | null;
 };
@@ -103,7 +106,9 @@ export async function readOrderSheet(bytes: Uint8Array, fileName: string): Promi
     const orderRef = optionalText(textOf(cell("Order Ref")));
     if (errors.length) {
       rowErrors.push(...errors);
-      if (deliveryDate && customerName) rejectedRows.push({ row, deliveryDate, customerName, productName, source, orderRef });
+      if (customerName || productName) {
+        rejectedRows.push({ row, deliveryDate: deliveryDate ?? null, customerName, productName, source, orderRef });
+      }
       return;
     }
     rows.push({
