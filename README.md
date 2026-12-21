@@ -44,6 +44,13 @@ Tests run against real Postgres. Each run migrates a throwaway template database
 - `src/server/`: domain modules (plain TypeScript). Every operation takes a `RequestContext` (organization, user, role) built on the server from the session; none accepts an organization id from the client.
 - `src/app/`: Next.js pages and route handlers, thin callers of the domain modules.
 - `tests/support/`: the test database harness.
+- `src/components/ui/`: shadcn/ui components (copied in, themed from the tokens); `src/components/`: the app's own shared pieces.
+
+## Styling
+
+Tailwind CSS v4 and shadcn/ui, always dark on screen ([ADR-0003](docs/adr/0003-styling-foundation.md)). Every colour, type size, spacing step and radius is a token in `src/app/globals.css`; Tailwind's default palette is switched off, so use the token utilities (`bg-card`, `text-muted-foreground`, `text-brand`, …) and never a literal colour. Status colours (`destructive`, `warning`, `success`) always go with an icon or a word: use `StatusText` / `StatusPanel` from `src/components/status.tsx`. Quantities get `tabular-nums`.
+
+Two densities share the tokens: compact (the default) and large-touch for production pages. Put `data-density="touch"` on a page, a section or a single `Button` and its controls grow to 44 px with 18 px text (`h-control`, `text-control`, `text-quantity` follow it). Printing hides the header (`data-print="hide"`) and prints black on white.
 
 ## Status
 

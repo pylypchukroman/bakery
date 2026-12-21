@@ -182,6 +182,7 @@
     background: var(--print-paper) !important;
     border-color: var(--print-ink) !important;
     box-shadow: none !important;
+    transition: none !important;
   }
   [data-print="hide"] {
     display: none !important;
