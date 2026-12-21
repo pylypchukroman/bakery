@@ -245,3 +245,27 @@ export const orderAudit = pgTable(
   },
   (t) => [index("order_audit_organization_order_idx").on(t.organizationId, t.orderId)],
 );
+
+/**
+ * Orders: one Order Sheet import. Records who imported which file, when, what
+ * it did to Orders, and the Delivery Dates it covered.
+ */
+export const importBatch = pgTable(
+  "import_batch",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    uploadedByUserId: text("uploaded_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+    created: integer("created").notNull(),
+    replaced: integer("replaced").notNull(),
+    unchanged: integer("unchanged").notNull(),
+    lineCount: integer("line_count").notNull(),
+    dateFrom: date("date_from", { mode: "string" }),
+    dateTo: date("date_to", { mode: "string" }),
+  },
+  (t) => [index("import_batch_organization_imported_at_idx").on(t.organizationId, t.importedAt)],
+);

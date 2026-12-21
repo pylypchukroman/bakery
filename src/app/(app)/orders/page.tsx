@@ -39,7 +39,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
     <>
       <h1>Orders</h1>
       <p>
-        <Link href="/orders/new">New Order</Link>
+        <Link href="/orders/new">New Order</Link> · <Link href="/orders/import">Import an Order Sheet</Link>
       </p>
 
       <form style={{ display: "flex", gap: "1rem", alignItems: "end", marginBottom: "1rem" }}>

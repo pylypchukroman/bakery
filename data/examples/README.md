@@ -14,23 +14,31 @@ Fictional data for development and tests. No real customers. Real bakery data go
     - **2026-11-03** is a public-holiday Tuesday: most Customers skip delivery and the hotel halves its order. It is a natural Exceptional Day.
     - About 3% of deliveries are skipped at random, and about 8% of Orders have a one-off extra Product.
   - In the upcoming dates, only some Orders are in, as they would be before the Order Cutoff.
+- `orders-example-modified.xlsx`: `orders-example.xlsx` with one Order changed (Fernwood Café on 2026-12-01: first quantity raised by 5, last line removed). Re-importing it replaces exactly that Order.
+- `orders-example-layout.xlsx`: a small valid sheet laid out loosely: a "Read me" sheet before the `Orders` sheet, shuffled columns, headers in odd case and spacing, an extra column, blank rows, and both a date cell and `yyyy-mm-dd` text dates. 2 Orders, 3 lines for Fernwood Café.
 - `orders-example-errors.xlsx`: 12 rows. Each row's Notes column says what is wrong with it, or "Valid row". Use it to test import validation.
 
 ## Format
 
-Only the `Orders` sheet is imported. One row is one Product on one Order. An Order is one Customer on one Delivery Date.
+The sheet named `Orders` is imported (any case); a workbook with a single sheet may name it anything. Other sheets are ignored. The first row holds the headers; headers are matched ignoring case and spaces, in any order, and unknown columns are ignored. Blank rows are ignored. Row numbers in error messages are the row numbers Excel shows.
+
+One row is one Product on one Order. An Order is all rows with the same Customer and Delivery Date.
 
 | Column | Required | Rule |
 |---|---|---|
-| Delivery Date | yes | A real date. |
-| Customer | yes | The same spelling every time. Leading and trailing spaces are ignored. |
-| Product | yes | A known Product, or a name matched to one once. Unmatched names block the import. |
+| Delivery Date | yes | A real date: an Excel date cell, or text written `yyyy-mm-dd`. Stored as a calendar date with no time. |
+| Customer | yes | A known Customer. Case and leading and trailing spaces are ignored. Unknown names block the import. |
+| Product | yes | A known, active Product, compared the same way. Unknown names block the import. |
 | Quantity | yes | A whole number greater than zero. |
-| Source | yes | `Ordermentum`, `Phone`, `WhatsApp`, `Email` or `Other`; the same for every row of one Order. |
-| Order Ref | no | A reference from another system, such as an Ordermentum order number. |
-| Notes | no | Free text. |
+| Source | yes | `Ordermentum`, `Phone`, `WhatsApp`, `Email` or `Other` (any case); the same for every row of one Order. |
+| Order Ref | no | A reference from another system, such as an Ordermentum order number. At most one distinct value per Order. |
+| Notes | no | Free text, kept per line. |
 
-Re-importing replaces the lines of each Order (Customer + Delivery Date) the sheet contains. It never duplicates them.
+A Product may appear only once in an Order.
+
+Files must be `.xlsx` and at most 5 MB.
+
+Importing shows a preview first and writes nothing until confirmed. The import then saves everything in one step, or nothing if anything fails. Re-importing replaces the Source, Order Ref and lines of each Order (Customer + Delivery Date) the sheet contains, and leaves every other Order alone. It never duplicates them: an identical Order counts as unchanged. The preview warns about Orders that will be replaced after someone edited them by hand.
 
 ## Regenerating
 
@@ -39,4 +47,4 @@ python3 -m venv .venv && .venv/bin/pip install openpyxl
 .venv/bin/python data/examples/generate_orders.py
 ```
 
-The seed is fixed, so the output is the same every time.
+The seed is fixed, so the output is the same every time. The app's tests read these files, and the development seed imports `orders-example.xlsx`.
