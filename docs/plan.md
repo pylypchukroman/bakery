@@ -101,7 +101,7 @@ flowchart TD
 - **Order Sheet** import is a manual `.xlsx` upload: a one-off load of the full history, then daily after the cutoff.
 - Format: one row per Product on an Order; columns `Delivery Date`, `Customer`, `Product`, `Quantity`, `Source`, optional `Order Ref` and `Notes`. Spec and examples: [data/examples/](../data/examples/).
 - Re-importing replaces the lines of each Order (Customer + Delivery Date) the sheet contains, instead of duplicating them.
-- A product name from a sheet is matched to a Product once (`ProductAlias`). Unmatched names block the import; nothing is skipped silently.
+- A product name from a sheet is matched to a Product once (`ProductAlias`), and a customer name to an existing or new Customer once (`CustomerAlias`). Unmatched names block the import; nothing is skipped silently.
 - Every invalid row is reported with its row number and reason; an import with errors saves nothing.
 - Ordermentum CSV import is a later, second importer into the same Orders.
 - **Order Cutoff**: one per bakery, relative to the Delivery Date (e.g. 14:00 the day before).
@@ -179,7 +179,7 @@ Import comes first because every later step needs real Orders, and by step 4 the
 Every table has `organizationId`.
 
 - `Organization`, `User`, `Membership`, `OrganizationSettings` (cutoff, horizon)
-- `Customer`
+- `Customer`, `CustomerAlias` (name from a sheet → Customer)
 - `Order` (customer, deliveryDate, source, externalNumber), `OrderLine`
 - `ImportBatch` (file, when, who, result)
 - `Product`, `ProductCategory`, `ProductAlias` (name from a sheet → Product)
@@ -267,7 +267,7 @@ DoD: the second org cannot see the first org's data.
 
 **Phase 2: Orders**
 
-Customers, Products, ProductAlias, Order Sheet import, manual entry, full history.
+Customers, CustomerAlias, Products, ProductAlias, Order Sheet import, manual entry, full history.
 
 DoD: the full order history is in the database; re-importing the same file duplicates nothing; every unmatched name is shown.
 
@@ -302,7 +302,7 @@ DoD: forecast error per Product is visible on past weeks; the 7-day plan never f
 1. The SKU table with stages and recipes (you fill it in; it is the engine's spec).
 2. Scaffold Next.js + Drizzle + auth + `organizationId`.
 3. Two-org isolation test.
-4. Customers, Products, ProductAlias.
+4. Customers, CustomerAlias, Products, ProductAlias.
 5. Order Sheet parser + ImportBatch, tested against `orders-example.xlsx` and `orders-example-errors.xlsx`.
 6. Idempotent import and manual Order entry.
 7. Stages, Doughs, RecipeLines.

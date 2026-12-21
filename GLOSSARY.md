@@ -12,6 +12,10 @@ _Avoid_: Client, account, buyer
 A Customer's request for quantities of Products on one Delivery Date, whatever channel it arrived through.
 _Avoid_: Purchase, booking
 
+**Order Line**:
+One Product and its quantity on an Order; an Order has at most one Order Line per Product.
+_Avoid_: Order item, row
+
 **Order Source**:
 The channel an Order arrived through: Ordermentum, phone, WhatsApp, email or other.
 _Avoid_: Channel, origin
