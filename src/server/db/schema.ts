@@ -1,4 +1,17 @@
-import { boolean, index, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 
 // Auth tables in the shape Better Auth (core + organization plugin) expects.
 // Better Auth owns writes to these; domain code reads them through the organizations module.
@@ -151,4 +164,84 @@ export const customer = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("customer_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
+
+/** How an Order arrived. */
+export const orderSource = pgEnum("order_source", ["ordermentum", "phone", "whatsapp", "email", "other"]);
+
+/** Whether a change to an Order was made by hand or by an Order Sheet import. */
+export const orderChangeVia = pgEnum("order_change_via", ["manual", "import"]);
+
+/**
+ * Orders: one Customer's Products for one Delivery Date. At most one per
+ * Customer and Delivery Date; saving again replaces its lines.
+ */
+export const order = pgTable(
+  "order",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    customerId: text("customer_id")
+      .notNull()
+      .references(() => customer.id),
+    deliveryDate: date("delivery_date", { mode: "string" }).notNull(),
+    source: orderSource("source").notNull(),
+    orderRef: text("order_ref"),
+    /** Who last wrote this Order: a person by hand, or an import (the import preview flags hand-edited Orders). */
+    lastChangedVia: orderChangeVia("last_changed_via").notNull(),
+    lastChangedByUserId: text("last_changed_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("order_organization_customer_delivery_date_uq").on(t.organizationId, t.customerId, t.deliveryDate),
+    index("order_organization_delivery_date_idx").on(t.organizationId, t.deliveryDate),
+  ],
+);
+
+/** Orders: one Product and its quantity on an Order. */
+export const orderLine = pgTable(
+  "order_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => order.id, { onDelete: "cascade" }),
+    productId: text("product_id")
+      .notNull()
+      .references(() => product.id),
+    quantity: integer("quantity").notNull(),
+    notes: text("notes"),
+  },
+  (t) => [
+    uniqueIndex("order_line_order_product_uq").on(t.orderId, t.productId),
+    check("order_line_quantity_positive", sql`${t.quantity} > 0`),
+  ],
+);
+
+/**
+ * Orders: the change history. One entry per save or delete of an Order, by
+ * hand or by import. Kept after the Order is deleted (no foreign key to it).
+ */
+export const orderAudit = pgTable(
+  "order_audit",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    orderId: text("order_id").notNull(),
+    action: text("action", { enum: ["created", "replaced", "deleted"] }).notNull(),
+    via: orderChangeVia("via").notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** The Order as it was after the change (before it, for a delete): Source, Order Ref and lines. */
+    snapshot: jsonb("snapshot").notNull(),
+  },
+  (t) => [index("order_audit_organization_order_idx").on(t.organizationId, t.orderId)],
 );
