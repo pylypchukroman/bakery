@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { getAuth } from "../auth";
-import { getDb } from "../db/client";
+import { getDb, type Tx } from "../db/client";
 import { invitation, member, organization, user } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
@@ -174,7 +174,6 @@ export async function acceptInvitation(
   return { organizationId: found.organizationId, userId, email: found.email };
 }
 
-type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
 /**
  * Locks the Organization's Memberships for the rest of the transaction and

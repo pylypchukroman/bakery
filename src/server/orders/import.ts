@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, between, desc, eq } from "drizzle-orm";
 import { nameKey } from "../catalog/names";
-import { getDb } from "../db/client";
+import { getDb, type Tx } from "../db/client";
 import { customer, importBatch, order, orderLine, user } from "../db/schema";
 import { ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
@@ -9,7 +9,7 @@ import type { DateRange } from "./rules";
 import { loadNameResolver, type CatalogMatch } from "./resolve";
 import { readOrderSheet, type RowError, type SheetRow } from "./sheet";
 import { ORDER_SOURCE_LABELS } from "./sources";
-import { writeOrder, type Tx, type ValidOrder } from "./write";
+import { writeOrder, type ValidOrder } from "./write";
 
 export type { RowError, SheetColumn } from "./sheet";
 

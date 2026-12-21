@@ -3,7 +3,8 @@ import { customer, product } from "../db/schema";
 import { ValidationError } from "../errors";
 import type { RequestContext } from "../request-context";
 import { isOrderSource, ORDER_SOURCES, type OrderSource } from "./sources";
-import type { Tx, ValidOrder } from "./write";
+import type { Tx } from "../db/client";
+import type { ValidOrder } from "./write";
 
 // The rules every Order obeys, whether typed in by hand or imported from an
 // Order Sheet. The import reports them per row; a manual save throws.

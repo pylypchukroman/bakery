@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { nameKey } from "../catalog/names";
 import { customer, customerAlias, product, productAlias } from "../db/schema";
 import type { RequestContext } from "../request-context";
-import type { Tx } from "./write";
+import type { Tx } from "../db/client";
 
 /** The Customer or Product an Order Sheet name stands for. */
 export type CatalogMatch = { id: string; name: string; active: boolean };

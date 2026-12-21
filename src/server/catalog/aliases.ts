@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
-import { getDb, type Db } from "../db/client";
+import { getDb, type Queryable } from "../db/client";
 import { customer, customerAlias, product, productAlias } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
@@ -17,9 +17,6 @@ export type CustomerAlias = { id: string; name: string; customerId: string };
 
 /** Matching names is part of importing, so production may do it. Removing an alias is org_admin only. */
 const MATCH_ROLES = ["org_admin", "production"] as const;
-
-/** The database or a transaction on it. */
-export type Queryable = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** The two kinds of record that take aliases, described once so their rules can't drift apart. */
 const KINDS = {
