@@ -112,3 +112,23 @@ export const organizationSettings = pgTable("organization_settings", {
   timezone: text("timezone").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Catalog: a wholesale business the bakery delivers to. */
+export const customer = pgTable(
+  "customer",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** The name trimmed and case-folded (see catalog/names.ts); unique per Organization. */
+    nameKey: text("name_key").notNull(),
+    /** Usual delivery weekdays, "mon".."sun", in week order. */
+    deliveryWeekdays: text("delivery_weekdays").array().notNull().default([]),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("customer_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
