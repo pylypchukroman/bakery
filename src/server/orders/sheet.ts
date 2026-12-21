@@ -28,17 +28,27 @@ export type SheetRow = {
   notes: string | null;
 };
 
+/**
+ * A row with a row error that still names a Customer and Delivery Date: the
+ * cells that did parse, so the Order checks can still see it.
+ */
+export type RejectedRow = Pick<SheetRow, "row" | "deliveryDate" | "customerName" | "orderRef"> & {
+  productName: string | null;
+  source: OrderSource | null;
+};
+
 export type SheetReadResult = {
-  /** Problems with the file as a whole; when there are any, `rows` and `rowErrors` are empty. */
+  /** Problems with the file as a whole; when there are any, the other lists are empty. */
   fileErrors: string[];
   rows: SheetRow[];
   rowErrors: RowError[];
+  rejectedRows: RejectedRow[];
 };
 
 type Cell = string | number | boolean | Date | null;
 
 export async function readOrderSheet(bytes: Uint8Array, fileName: string): Promise<SheetReadResult> {
-  const fail = (message: string): SheetReadResult => ({ fileErrors: [message], rows: [], rowErrors: [] });
+  const fail = (message: string): SheetReadResult => ({ fileErrors: [message], rows: [], rowErrors: [], rejectedRows: [] });
 
   if (!/\.xlsx$/i.test(fileName.trim())) return fail("Only .xlsx files can be imported. Save the Order Sheet as an Excel workbook (.xlsx).");
   if (bytes.byteLength > MAX_SHEET_BYTES) return fail("The file is larger than 5 MB. Split it or remove unused sheets and try again.");
@@ -62,6 +72,7 @@ export async function readOrderSheet(bytes: Uint8Array, fileName: string): Promi
 
   const rows: SheetRow[] = [];
   const rowErrors: RowError[] = [];
+  const rejectedRows: RejectedRow[] = [];
   body.forEach((cells, index) => {
     if (cells.every(isBlank)) return;
     const row = index + 2;
@@ -89,8 +100,10 @@ export async function readOrderSheet(bytes: Uint8Array, fileName: string): Promi
     if (!sourceText) problem("Source", "Source is missing.");
     else if (!source) problem("Source", `Source must be one of ${Object.values(ORDER_SOURCE_LABELS).join(", ")}.`);
 
+    const orderRef = optionalText(textOf(cell("Order Ref")));
     if (errors.length) {
       rowErrors.push(...errors);
+      if (deliveryDate && customerName) rejectedRows.push({ row, deliveryDate, customerName, productName, source, orderRef });
       return;
     }
     rows.push({
@@ -100,11 +113,11 @@ export async function readOrderSheet(bytes: Uint8Array, fileName: string): Promi
       productName: productName!,
       quantity: quantity as number,
       source: source!,
-      orderRef: optionalText(textOf(cell("Order Ref"))),
+      orderRef,
       notes: optionalText(textOf(cell("Notes"))),
     });
   });
-  return { fileErrors: [], rows, rowErrors };
+  return { fileErrors: [], rows, rowErrors, rejectedRows };
 }
 
 /** Header positions, matched ignoring case and spaces; unknown headers are ignored. */
