@@ -63,12 +63,12 @@ export async function validateOrder(tx: Tx, ctx: RequestContext, input: Unvalida
   if (!isDeliveryDate(input.deliveryDate)) problems.push("Delivery Date must be a real date (yyyy-mm-dd).");
   if (!isOrderSource(input.source)) problems.push(`Order Source must be one of ${ORDER_SOURCES.join(", ")}.`);
 
-  const [buyer] = await tx
+  const [customerRecord] = await tx
     .select({ name: customer.name, active: customer.active })
     .from(customer)
     .where(and(eq(customer.id, input.customerId), eq(customer.organizationId, ctx.organizationId)));
-  if (!buyer) problems.push("Customer not found.");
-  else if (!buyer.active) problems.push(`${buyer.name} is inactive and can't be put on an Order.`);
+  if (!customerRecord) problems.push("Customer not found.");
+  else if (!customerRecord.active) problems.push(`${customerRecord.name} is inactive and can't be put on an Order.`);
 
   if (input.lines.length === 0) problems.push("An Order needs at least one Product.");
   const productIds = [...new Set(input.lines.map((l) => l.productId))];

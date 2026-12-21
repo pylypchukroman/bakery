@@ -6,7 +6,7 @@ import { customer, importBatch, order, orderLine, user } from "../db/schema";
 import { ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import type { DateRange } from "./rules";
-import { loadNameResolver } from "./resolve";
+import { loadNameResolver, type CatalogMatch } from "./resolve";
 import { readOrderSheet, type RowError, type SheetRow } from "./sheet";
 import { ORDER_SOURCE_LABELS } from "./sources";
 import { writeOrder, type Tx, type ValidOrder } from "./write";
@@ -166,51 +166,51 @@ async function plan(
   // or an unknown Product; only usable rows become Order Lines.
   type Group = { customer: { id: string; name: string }; deliveryDate: string; rows: CheckedRow[]; lines: ValidOrder["lines"]; source: SheetRow["source"]; orderRef: string | null };
   const groups = new Map<string, Group>();
-  const groupFor = (buyer: { id: string; name: string }, deliveryDate: string) => {
-    const key = `${buyer.id}|${deliveryDate}`;
-    const group = groups.get(key) ?? { customer: { id: buyer.id, name: buyer.name }, deliveryDate, rows: [], lines: [], source: "other", orderRef: null };
+  const groupFor = (customerRecord: CatalogMatch, deliveryDate: string) => {
+    const key = `${customerRecord.id}|${deliveryDate}`;
+    const group = groups.get(key) ?? { customer: { id: customerRecord.id, name: customerRecord.name }, deliveryDate, rows: [], lines: [], source: "other", orderRef: null };
     groups.set(key, group);
     return group;
   };
   for (const row of sheet.rows) {
-    const buyer = resolve.customer(row.customerName);
-    const item = resolve.product(row.productName);
+    const customerRecord = resolve.customer(row.customerName);
+    const productRecord = resolve.product(row.productName);
     let ok = true;
-    if (!buyer) {
+    if (!customerRecord) {
       unknownCustomers.add(row.customerName);
       ok = false;
-    } else if (!buyer.active) {
-      rowErrors.push({ row: row.row, column: "Customer", message: `${buyer.name} is inactive and can't be put on an Order.` });
+    } else if (!customerRecord.active) {
+      rowErrors.push({ row: row.row, column: "Customer", message: `${customerRecord.name} is inactive and can't be put on an Order.` });
       ok = false;
     }
-    if (!item) {
+    if (!productRecord) {
       unknownProducts.add(row.productName);
       ok = false;
-    } else if (!item.active) {
-      rowErrors.push({ row: row.row, column: "Product", message: `${item.name} is inactive and can't be put on an Order.` });
+    } else if (!productRecord.active) {
+      rowErrors.push({ row: row.row, column: "Product", message: `${productRecord.name} is inactive and can't be put on an Order.` });
       ok = false;
     }
-    if (!buyer) continue;
-    const group = groupFor(buyer, row.deliveryDate);
-    const hasRowError = !buyer.active || (item !== undefined && !item.active);
-    group.rows.push({ ...row, productKey: item ? item.id : `name:${nameKey(row.productName)}`, hasRowError });
+    if (!customerRecord) continue;
+    const group = groupFor(customerRecord, row.deliveryDate);
+    const hasRowError = !customerRecord.active || (productRecord !== undefined && !productRecord.active);
+    group.rows.push({ ...row, productKey: productRecord ? productRecord.id : `name:${nameKey(row.productName)}`, hasRowError });
     if (!ok) continue;
     if (!group.lines.length) {
       group.source = row.source;
       group.orderRef = row.orderRef;
     }
     group.orderRef ??= row.orderRef;
-    group.lines.push({ productId: item!.id, quantity: row.quantity, notes: row.notes });
+    group.lines.push({ productId: productRecord!.id, quantity: row.quantity, notes: row.notes });
   }
   // Rows with a row error: list their unknown names too, so fixing the row
   // errors never reveals new problems, and let them take part in the Order checks.
   for (const row of sheet.rejectedRows) {
-    const buyer = row.customerName ? resolve.customer(row.customerName) : undefined;
-    const item = row.productName ? resolve.product(row.productName) : undefined;
-    if (row.customerName && !buyer) unknownCustomers.add(row.customerName);
-    if (row.productName && !item) unknownProducts.add(row.productName);
-    if (!buyer || !row.deliveryDate) continue;
-    groupFor(buyer, row.deliveryDate).rows.push({ ...row, productKey: item?.id ?? null, hasRowError: true });
+    const customerRecord = row.customerName ? resolve.customer(row.customerName) : undefined;
+    const productRecord = row.productName ? resolve.product(row.productName) : undefined;
+    if (row.customerName && !customerRecord) unknownCustomers.add(row.customerName);
+    if (row.productName && !productRecord) unknownProducts.add(row.productName);
+    if (!customerRecord || !row.deliveryDate) continue;
+    groupFor(customerRecord, row.deliveryDate).rows.push({ ...row, productKey: productRecord?.id ?? null, hasRowError: true });
   }
 
   const orderErrors: OrderError[] = [];
