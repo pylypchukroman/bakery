@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { ImportBatch, OrderSheetPreview } from "@/server/orders";
 import { importSheetAction, previewSheetAction } from "./actions";
+import { PreviewErrors } from "./preview-errors";
 
 /** Upload → preview → confirm. The chosen file is kept here so the confirm step sends the same bytes. */
 export function ImportForm() {
@@ -80,11 +81,7 @@ function PreviewView({ preview }: { preview: OrderSheetPreview }) {
   return (
     <div>
       <h2>Preview of {preview.fileName}</h2>
-      {preview.fileErrors.map((message) => (
-        <p key={message} role="alert">
-          {message}
-        </p>
-      ))}
+      <PreviewErrors {...preview} />
       {preview.fileErrors.length === 0 && (
         <p>
           {preview.created} Orders will be created, {preview.replaced} replaced and {preview.unchanged} left unchanged
@@ -122,31 +119,6 @@ function PreviewView({ preview }: { preview: OrderSheetPreview }) {
             {preview.unknownProducts.map((n) => (
               <li key={`p:${n.name}`}>
                 Product &quot;{n.name}&quot; ({n.rowCount} rows)
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {preview.rowErrors.length > 0 && (
-        <div role="alert">
-          <p>Rows with problems:</p>
-          <ul>
-            {preview.rowErrors.map((e, i) => (
-              <li key={i}>
-                Row {e.row}
-                {e.column && <> ({e.column})</>}: {e.message}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {preview.orderErrors.length > 0 && (
-        <div role="alert">
-          <p>Orders with problems:</p>
-          <ul>
-            {preview.orderErrors.map((e, i) => (
-              <li key={i}>
-                {e.customer}, {e.deliveryDate} (rows {e.rows.join(", ")}): {e.message}
               </li>
             ))}
           </ul>

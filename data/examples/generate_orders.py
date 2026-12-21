@@ -237,6 +237,18 @@ def write_layout_example(path):
     wb.save(path)
 
 
+def write_no_quantity_example(path):
+    """Valid rows, but the required Quantity column is missing: one file-level error."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Orders"
+    ws.append(["Delivery Date", "Customer", "Product", "Source", "Order Ref", "Notes"])
+    ws.append([date(2026, 12, 22), "Fernwood Café", "Croissant", "Ordermentum", "OM-200001", None])
+    ws.append([date(2026, 12, 22), "Fernwood Café", "Sourdough Loaf", "Ordermentum", "OM-200001", None])
+    ws["A2"].number_format = ws["A3"].number_format = "yyyy-mm-dd"
+    wb.save(path)
+
+
 def main():
     history = build_rows(daterange(HISTORY_START, HISTORY_END))
     upcoming = build_rows(FUTURE_DATES, partial=True)
@@ -273,6 +285,7 @@ def main():
     wb.save(HERE / "orders-example-errors.xlsx")
 
     write_layout_example(HERE / "orders-example-layout.xlsx")
+    write_no_quantity_example(HERE / "orders-example-no-quantity.xlsx")
 
     print(f"orders-example.xlsx: {len(history)} history rows, {len(upcoming)} upcoming rows")
     print(f"orders-example-errors.xlsx: {len(errors)} rows")
