@@ -1,1 +1,192 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Design tokens: the one place colours, type sizes, spacing and radii are
+ * defined (ADR-0003). Components and pages use the Tailwind utilities these
+ * generate (bg-background, text-muted-foreground, text-sm, h-control, …) and
+ * never a literal colour. A light theme would be a second set of the values
+ * in :root, nothing else.
+ *
+ * The screen is always dark: <html> carries class "dark" and color-scheme is
+ * dark whatever the operating system says. Paper is the exception: see the
+ * print styles at the end.
+ */
+
+/* `dark:` variants (from shadcn/ui) follow the class on <html>, never the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: dark;
+
+  /* Neutral greys */
+  --background: #111113;
+  --foreground: #ededef;
+  --card: #18181b;
+  --card-foreground: #ededef;
+  --popover: #1f1f23;
+  --popover-foreground: #ededef;
+  --muted: #232327;
+  --muted-foreground: #a6a6ad;
+  --secondary: #2a2a2f;
+  --secondary-foreground: #ededef;
+  --accent: #2a2a2f; /* hover and highlighted rows, menu items */
+  --accent-foreground: #ededef;
+  --border: #34343a;
+  --input: #6e6e78; /* control outlines: at least 3:1 against the background */
+
+  /* The one accent: amber. Primary buttons, the active navigation item, focus outlines. */
+  --primary: #f5a524;
+  --primary-foreground: #1a1206;
+  --brand: #fbbf47; /* amber as text on the dark background */
+  --ring: #f5a524;
+
+  /* Status colours: always shown with an icon or a word, never colour alone. */
+  --destructive: #f87171; /* errors: text and outlines */
+  --destructive-strong: #b42323; /* errors: filled buttons */
+  --destructive-strong-foreground: #fff5f5;
+  --warning: #fb9a4b;
+  --success: #4ade80;
+
+  /* Paper */
+  --print-ink: #000000;
+  --print-paper: #ffffff;
+
+  /* Density: compact (default, admin pages). */
+  --control-height: 2.25rem;
+  --control-text: 0.875rem;
+  --quantity-text: 0.875rem;
+  --density-body-text: 0.9375rem;
+}
+
+/*
+ * Large-touch density for production pages: 44 px tap targets, 18 px text,
+ * larger quantities. Put data-density="touch" on any element (a page, a
+ * section, or a single Button) and controls inside it switch.
+ */
+[data-density="touch"] {
+  --control-height: 2.75rem;
+  --control-text: 1.125rem;
+  --quantity-text: 1.5rem;
+  --density-body-text: 1.125rem;
+  font-size: var(--density-body-text);
+}
+
+@theme inline {
+  /* Only the colours above exist: Tailwind's default palette is switched off. */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-strong: var(--destructive-strong);
+  --color-destructive-strong-foreground: var(--destructive-strong-foreground);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+
+  /* Type */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-control: var(--control-text);
+  --text-quantity: var(--quantity-text);
+
+  /* Spacing: one 4 px step; h-control follows the density. */
+  --spacing: 0.25rem;
+  --spacing-control: var(--control-height);
+
+  /* Radii */
+  --radius: 0.5rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply bg-background;
+  }
+  body {
+    @apply min-h-dvh bg-background font-sans text-foreground antialiased;
+    font-size: var(--density-body-text);
+  }
+  h1 {
+    @apply text-2xl font-semibold tracking-tight;
+  }
+  h2 {
+    @apply text-xl font-semibold tracking-tight;
+  }
+  h3 {
+    @apply text-lg font-semibold;
+  }
+  h4 {
+    @apply text-base font-semibold;
+  }
+  a {
+    @apply text-brand underline-offset-4 hover:underline;
+  }
+  code {
+    @apply rounded-sm bg-muted px-1 font-mono text-sm;
+  }
+  /* Keyboard focus is always visible, in amber, on every interactive element. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+  input[type="checkbox"] {
+    @apply size-4 accent-primary;
+  }
+}
+
+/* Paper: black on white, without the app shell. */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  *,
+  *::before,
+  *::after {
+    color: var(--print-ink) !important;
+    background: var(--print-paper) !important;
+    border-color: var(--print-ink) !important;
+    box-shadow: none !important;
+  }
+  [data-print="hide"] {
+    display: none !important;
+  }
+  a {
+    text-decoration: none !important;
+  }
+}
