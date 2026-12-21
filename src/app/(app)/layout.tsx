@@ -16,6 +16,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <Link href="/">Home</Link>
           {ctx.role !== "baker" && <Link href="/products">Products</Link>}
           {ctx.role !== "baker" && <Link href="/customers">Customers</Link>}
+          {ctx.role !== "baker" && <Link href="/orders">Orders</Link>}
         </nav>
         <form action={signOutAction} style={{ marginLeft: "auto" }}>
           <button type="submit">Sign out</button>
