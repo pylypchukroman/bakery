@@ -2,54 +2,59 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import {
   createCustomer,
   deactivateCustomer,
   reactivateCustomer,
+  removeCustomerAlias,
   renameCustomer,
   setCustomerDeliveryWeekdays,
-} from "@/server/catalog/customers";
-import { removeCustomerAlias } from "@/server/catalog/aliases";
-import { NotFoundError, ValidationError } from "@/server/errors";
+} from "@/server/catalog";
+import { domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
 import type { RequestContext } from "@/server/request-context";
 
 // Thin callers of the catalog module: it checks the role and the Organization.
-// A rule broken by the input comes back to the page as ?error=.
+// A domain error comes back to the page as ?error=.
 
 async function run(change: (ctx: RequestContext) => Promise<unknown>) {
   const ctx = await requirePageContext();
-  let error: string | null = null;
+  let error: string | undefined;
   try {
     await change(ctx);
   } catch (e) {
-    if (!(e instanceof ValidationError || e instanceof NotFoundError)) throw e;
-    error = e.message;
+    error = domainErrorMessage(e);
+    if (error === undefined) throw e;
   }
   revalidatePath("/customers");
   redirect(error ? `/customers?error=${encodeURIComponent(error)}` : "/customers");
 }
 
-const text = (form: FormData, key: string) => String(form.get(key) ?? "");
-const weekdays = (form: FormData) => form.getAll("deliveryWeekdays").map(String);
+const newCustomer = z.object({ name: z.string(), deliveryWeekdays: z.array(z.string()) });
+const changedCustomer = newCustomer.extend({ id: z.string() });
+const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
+const alias = z.object({ aliasId: z.string() });
 
 export async function createCustomerAction(form: FormData) {
-  await run((ctx) => createCustomer(ctx, { name: text(form, "name"), deliveryWeekdays: weekdays(form) }));
+  await run((ctx) => createCustomer(ctx, parseForm(newCustomer, form)));
 }
 
 export async function updateCustomerAction(form: FormData) {
-  const id = text(form, "id");
   await run(async (ctx) => {
-    await renameCustomer(ctx, id, text(form, "name"));
-    await setCustomerDeliveryWeekdays(ctx, id, weekdays(form));
+    const { id, name, deliveryWeekdays } = parseForm(changedCustomer, form);
+    await renameCustomer(ctx, id, name);
+    await setCustomerDeliveryWeekdays(ctx, id, deliveryWeekdays);
   });
 }
 
 export async function setCustomerActiveAction(form: FormData) {
-  const id = text(form, "id");
-  await run((ctx) => (text(form, "active") === "true" ? reactivateCustomer(ctx, id) : deactivateCustomer(ctx, id)));
+  await run((ctx) => {
+    const { id, active } = parseForm(activeFlag, form);
+    return active === "true" ? reactivateCustomer(ctx, id) : deactivateCustomer(ctx, id);
+  });
 }
 
 export async function removeCustomerAliasAction(form: FormData) {
-  await run((ctx) => removeCustomerAlias(ctx, text(form, "aliasId")));
+  await run((ctx) => removeCustomerAlias(ctx, parseForm(alias, form).aliasId));
 }

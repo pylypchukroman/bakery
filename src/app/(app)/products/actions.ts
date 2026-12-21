@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { createProduct, deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/server/errors";
+import { domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
 import type { RequestContext } from "@/server/request-context";
 
@@ -14,29 +15,37 @@ async function run(operation: (ctx: RequestContext) => Promise<unknown>): Promis
   try {
     await operation(ctx);
   } catch (error) {
-    if (error instanceof ValidationError) return error.message;
-    if (error instanceof ForbiddenError) return "You don't have permission to change Products.";
-    if (error instanceof NotFoundError) return "That Product no longer exists.";
-    throw error;
+    const message = domainErrorMessage(error);
+    if (message === undefined) throw error;
+    return message;
   }
   revalidatePath("/products");
   return null;
 }
 
+const named = z.object({ name: z.string() });
+const renamed = z.object({ id: z.string(), name: z.string() });
+const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
+const alias = z.object({ aliasId: z.string() });
+
 export async function createProductAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => createProduct(ctx, { name: String(form.get("name") ?? "") }));
+  return run((ctx) => createProduct(ctx, parseForm(named, form)));
 }
 
 export async function renameProductAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => renameProduct(ctx, String(form.get("id") ?? ""), String(form.get("name") ?? "")));
+  return run((ctx) => {
+    const { id, name } = parseForm(renamed, form);
+    return renameProduct(ctx, id, name);
+  });
 }
 
 export async function setProductActiveAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  const id = String(form.get("id") ?? "");
-  const active = form.get("active") === "true";
-  return run((ctx) => (active ? reactivateProduct(ctx, id) : deactivateProduct(ctx, id)));
+  return run((ctx) => {
+    const { id, active } = parseForm(activeFlag, form);
+    return active === "true" ? reactivateProduct(ctx, id) : deactivateProduct(ctx, id);
+  });
 }
 
 export async function removeProductAliasAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => removeProductAlias(ctx, String(form.get("aliasId") ?? "")));
+  return run((ctx) => removeProductAlias(ctx, parseForm(alias, form).aliasId));
 }
