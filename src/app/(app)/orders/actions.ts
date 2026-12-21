@@ -2,18 +2,15 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/server/errors";
+import type { FormResult } from "@/app/action-form";
+import { domainErrorMessage } from "@/server/action-errors";
 import { deleteOrder, saveOrder, type OrderSource } from "@/server/orders";
 import { requirePageContext } from "@/server/page-context";
 
-/** null on success, otherwise a message to show on the form. */
-export type ActionResult = string | null;
-
-function message(error: unknown): string {
-  if (error instanceof ValidationError) return error.message;
-  if (error instanceof ForbiddenError) return "You don't have permission to change Orders.";
-  if (error instanceof NotFoundError) return "That Order no longer exists.";
-  throw error;
+function failure(error: unknown): FormResult {
+  const message = domainErrorMessage(error);
+  if (message === undefined) throw error;
+  return { error: message };
 }
 
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
@@ -33,7 +30,7 @@ function lines(form: FormData) {
     }));
 }
 
-export async function saveOrderAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+export async function saveOrderAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
   let id: string;
   try {
@@ -46,18 +43,18 @@ export async function saveOrderAction(_prev: ActionResult, form: FormData): Prom
     });
     id = order.id;
   } catch (error) {
-    return message(error);
+    return failure(error);
   }
   refresh();
   redirect(`/orders/${id}`);
 }
 
-export async function deleteOrderAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+export async function deleteOrderAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
   try {
     await deleteOrder(ctx, text(form, "id"));
   } catch (error) {
-    return message(error);
+    return failure(error);
   }
   refresh();
   redirect("/orders");

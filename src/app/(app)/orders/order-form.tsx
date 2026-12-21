@@ -1,6 +1,4 @@
-"use client";
-
-import { useActionState } from "react";
+import { ActionForm } from "@/app/action-form";
 import type { OrderSource } from "@/server/orders";
 import { deleteOrderAction, saveOrderAction } from "./actions";
 import { SOURCE_LABELS } from "./dates";
@@ -21,10 +19,9 @@ const BLANK_ROWS = 5;
 
 /** Enter or edit one Order. Customer and Delivery Date are fixed: they identify the Order. */
 export function OrderForm({ customer, deliveryDate, source, orderRef, lines, products }: OrderFormProps) {
-  const [error, action, pending] = useActionState(saveOrderAction, null);
   const rows = [...lines, ...Array.from({ length: BLANK_ROWS }, () => null)];
   return (
-    <form action={action} style={{ display: "grid", gap: "0.75rem", maxWidth: "48rem" }}>
+    <ActionForm action={saveOrderAction} style={{ display: "grid", gap: "0.75rem", maxWidth: "48rem" }}>
       <input type="hidden" name="customerId" value={customer.id} />
       <input type="hidden" name="deliveryDate" value={deliveryDate} />
       <p>
@@ -83,24 +80,17 @@ export function OrderForm({ customer, deliveryDate, source, orderRef, lines, pro
         </tbody>
       </table>
       <div>
-        <button type="submit" disabled={pending}>
-          Save Order
-        </button>
+        <button type="submit">Save Order</button>
       </div>
-      {error && <p role="alert">{error}</p>}
-    </form>
+    </ActionForm>
   );
 }
 
 export function DeleteOrderButton({ id }: { id: string }) {
-  const [error, action, pending] = useActionState(deleteOrderAction, null);
   return (
-    <form action={action} style={{ display: "inline" }}>
+    <ActionForm action={deleteOrderAction}>
       <input type="hidden" name="id" value={id} />
-      <button type="submit" disabled={pending}>
-        Delete Order
-      </button>
-      {error && <span role="alert"> {error}</span>}
-    </form>
+      <button type="submit">Delete Order</button>
+    </ActionForm>
   );
 }
