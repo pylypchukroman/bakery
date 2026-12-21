@@ -1,21 +1,21 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import type { FormResult } from "@/app/action-form";
-import { domainErrorMessage } from "@/server/action-errors";
+import { actionFailure, parseForm } from "@/server/actions";
 import { acceptInvitation, signInToOrganization } from "@/server/organizations";
 
+/** `name` is only asked of a new user; an existing one confirms with their password. */
+const acceptFields = z.object({ token: z.string(), password: z.string(), name: z.string() });
+
 export async function acceptInvitationAction(_prev: FormResult, form: FormData): Promise<FormResult> {
-  const token = String(form.get("token") ?? "");
-  const password = String(form.get("password") ?? "");
-  const name = form.get("name");
   try {
-    const accepted = await acceptInvitation(token, { password, name: name === null ? undefined : String(name) });
+    const { token, password, name } = parseForm(acceptFields, form);
+    const accepted = await acceptInvitation(token, { password, name });
     await signInToOrganization(accepted.email, password, accepted.organizationId);
   } catch (error) {
-    const message = domainErrorMessage(error);
-    if (message) return { error: message };
-    throw error;
+    return actionFailure(error);
   }
   redirect("/");
 }

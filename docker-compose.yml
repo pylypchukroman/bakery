@@ -1,3 +1,7 @@
+# One Compose project for every checkout and worktree, so `npm run db:up` from
+# any of them reuses the same bakery-postgres container instead of clashing with it.
+name: bakery
+
 services:
   postgres:
     image: postgres:17

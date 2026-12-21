@@ -2,9 +2,17 @@
 
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
+import { z } from "zod";
 import type { FormResult } from "@/app/action-form";
-import { domainErrorMessage } from "@/server/action-errors";
-import { cancelInvitation, changeMemberRole, inviteMember, removeMember, updateTimezone } from "@/server/organizations";
+import { actionFailure, parseForm } from "@/server/actions";
+import {
+  cancelInvitation,
+  changeMemberRole,
+  inviteMember,
+  removeMember,
+  ROLES,
+  updateTimezone,
+} from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
 import { invitationLink } from "./invitation-link";
 
@@ -14,18 +22,21 @@ async function run(work: () => Promise<FormResult>): Promise<FormResult> {
     refresh();
     return result;
   } catch (error) {
-    const message = domainErrorMessage(error);
-    if (message) return { error: message };
-    throw error;
+    return actionFailure(error);
   }
 }
 
-const field = (form: FormData, name: string) => String(form.get(name) ?? "");
+const role = z.enum(ROLES, { error: `Role must be one of ${ROLES.join(", ")}.` });
+const timezoneFields = z.object({ timezone: z.string() });
+const inviteFields = z.object({ email: z.string(), role });
+const invitationFields = z.object({ invitationId: z.string() });
+const memberFields = z.object({ memberId: z.string() });
+const roleFields = memberFields.extend({ role });
 
 export async function updateTimezoneAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
   return run(async () => {
-    await updateTimezone(ctx, field(form, "timezone"));
+    await updateTimezone(ctx, parseForm(timezoneFields, form).timezone);
     return { notice: "Timezone saved." };
   });
 }
@@ -33,7 +44,7 @@ export async function updateTimezoneAction(_prev: FormResult, form: FormData): P
 export async function inviteMemberAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
   return run(async () => {
-    const invite = await inviteMember(ctx, { email: field(form, "email"), role: field(form, "role") });
+    const invite = await inviteMember(ctx, parseForm(inviteFields, form));
     return {
       notice: `Invitation for ${invite.email} created. There is no email service yet: send them this link.`,
       link: invitationLink(await headers(), invite.token),
@@ -44,7 +55,7 @@ export async function inviteMemberAction(_prev: FormResult, form: FormData): Pro
 export async function cancelInvitationAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
   return run(async () => {
-    await cancelInvitation(ctx, field(form, "invitationId"));
+    await cancelInvitation(ctx, parseForm(invitationFields, form).invitationId);
     return null;
   });
 }
@@ -52,7 +63,8 @@ export async function cancelInvitationAction(_prev: FormResult, form: FormData):
 export async function changeMemberRoleAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
   return run(async () => {
-    await changeMemberRole(ctx, field(form, "memberId"), field(form, "role"));
+    const { memberId, role } = parseForm(roleFields, form);
+    await changeMemberRole(ctx, memberId, role);
     return { notice: "Role changed." };
   });
 }
@@ -60,7 +72,7 @@ export async function changeMemberRoleAction(_prev: FormResult, form: FormData):
 export async function removeMemberAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
   return run(async () => {
-    await removeMember(ctx, field(form, "memberId"));
+    await removeMember(ctx, parseForm(memberFields, form).memberId);
     return null;
   });
 }

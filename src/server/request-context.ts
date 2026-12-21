@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { getAuth } from "./auth";
 import { getDb } from "./db/client";
 import { member } from "./db/schema";
@@ -22,19 +22,33 @@ export async function resolveRequestContext(headers: Headers): Promise<RequestCo
   if (!session) return null;
 
   const userId = session.user.id;
-  const memberships = await getDb()
-    .select({ organizationId: member.organizationId, role: member.role })
-    .from(member)
-    .where(eq(member.userId, userId))
-    .orderBy(asc(member.createdAt));
+  const memberships = await membershipsNewestFirst(userId);
 
   // The session's active Organization if the user still belongs to it,
-  // otherwise their oldest Membership.
+  // otherwise their newest Membership (as at sign-in).
   const active = session.session.activeOrganizationId;
   const found = memberships.find((m) => m.organizationId === active) ?? memberships[0];
 
   if (!found || !isRole(found.role)) return null;
   return { organizationId: found.organizationId, userId, role: found.role };
+}
+
+/**
+ * The Organization a user works in when nothing else says which: the one they
+ * joined most recently, so someone who just accepted an invitation lands in the
+ * Organization that invited them. Null without any Membership.
+ */
+export async function defaultOrganizationId(userId: string): Promise<string | null> {
+  const [newest] = await membershipsNewestFirst(userId);
+  return newest?.organizationId ?? null;
+}
+
+function membershipsNewestFirst(userId: string) {
+  return getDb()
+    .select({ organizationId: member.organizationId, role: member.role })
+    .from(member)
+    .where(eq(member.userId, userId))
+    .orderBy(desc(member.createdAt), asc(member.organizationId));
 }
 
 /** Throws ForbiddenError unless the caller has one of the roles. Call at the top of every domain operation that needs a role. */

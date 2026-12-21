@@ -1,10 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { getDb } from "../db/client";
+import { getDb, type Queryable } from "../db/client";
 import { customer } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
-import { claimNameFromAliases, type Queryable } from "./aliases";
+import { claimNameFromAliases } from "./aliases";
 import { cleanName, isUniqueViolation, nameKey } from "./names";
 
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;

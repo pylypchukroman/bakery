@@ -5,11 +5,17 @@ import {
   exampleSheet as workbook,
   newBakery,
 } from "../../../tests/support/example-sheets";
-import { createProduct, listCustomers, listProducts, removeProductAlias } from "../catalog";
-import type { RequestContext } from "../request-context";
 import {
   confirmNewCustomer,
-  getOrder, importOrderSheet, listOrders, matchCustomerName, matchProductName, previewOrderSheet } from ".";
+  createProduct,
+  listCustomers,
+  listProducts,
+  matchCustomerName,
+  matchProductName,
+  removeProductAlias,
+} from "../catalog";
+import type { RequestContext } from "../request-context";
+import { getOrder, importOrderSheet, listOrders, previewOrderSheet } from ".";
 
 const ALL = { from: "2026-01-01", to: "2027-12-31" };
 

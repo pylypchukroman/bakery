@@ -2,14 +2,15 @@ import { eq } from "drizzle-orm";
 import { nameKey } from "../catalog/names";
 import { customer, customerAlias, product, productAlias } from "../db/schema";
 import type { RequestContext } from "../request-context";
-import type { Tx } from "./write";
+import type { Tx } from "../db/client";
 
-export type Resolved = { id: string; name: string; active: boolean };
+/** The Customer or Product an Order Sheet name stands for. */
+export type CatalogMatch = { id: string; name: string; active: boolean };
 
 /** Looks up Order Sheet names in the caller's catalog, ignoring case and surrounding spaces. */
 export type NameResolver = {
-  customer(name: string): Resolved | undefined;
-  product(name: string): Resolved | undefined;
+  customer(name: string): CatalogMatch | undefined;
+  product(name: string): CatalogMatch | undefined;
 };
 
 /**
@@ -36,7 +37,7 @@ export async function loadNameResolver(db: Tx, ctx: RequestContext): Promise<Nam
       .from(productAlias)
       .where(eq(productAlias.organizationId, ctx.organizationId)),
   ]);
-  const index = (rows: (Resolved & { nameKey: string })[], aliases: { nameKey: string; ownerId: string }[]) => {
+  const index = (rows: (CatalogMatch & { nameKey: string })[], aliases: { nameKey: string; ownerId: string }[]) => {
     const records = rows.map(({ nameKey: key, ...r }) => [key, r] as const);
     const byKey = new Map(records);
     const byId = new Map(records.map(([, r]) => [r.id, r]));

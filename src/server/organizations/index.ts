@@ -7,7 +7,7 @@ import { requireRole, type RequestContext } from "../request-context";
 import { createUserWithPassword } from "./users";
 
 export { ROLES, type Role } from "./roles";
-export { createUserWithPassword, signInToOrganization } from "./users";
+export { createUserWithPassword, signInMember, signInToOrganization } from "./users";
 export * from "./staff";
 
 export type Organization = { id: string; name: string; timezone: string };

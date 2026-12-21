@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { exampleBakery as bakery, exampleSheet as workbook } from "../../../tests/support/example-sheets";
+import { createCustomer, createProduct } from "../catalog";
+import {
+  EXAMPLE_CUSTOMERS,
+  EXAMPLE_PRODUCTS,
+  exampleBakery as bakery,
+  exampleSheet as workbook,
+  newBakery,
+} from "../../../tests/support/example-sheets";
 import { importOrderSheet, listImports, listOrders, previewOrderSheet } from ".";
 
 const ALL = { from: "2026-01-01", to: "2027-12-31" };
@@ -50,6 +57,37 @@ describe("Order Sheet import checks: orders-example-errors.xlsx", () => {
     expect(preview.unknownProducts).toEqual([{ name: "Sourdough", rowCount: 1 }]);
     expect(preview.rowErrors.filter((e) => e.row === 12)).toEqual([]);
     expect(preview.orderErrors.filter((e) => e.rows.includes(12))).toEqual([]);
+  });
+
+  it("lists unknown names on rows that also have a row error, next to those row errors", async () => {
+    const b = await newBakery("bakery-a");
+    for (const name of EXAMPLE_CUSTOMERS.filter((n) => n !== "Saltbush Deli" && n !== "Northgate Grocer")) {
+      await createCustomer(b.admin, { name });
+    }
+    for (const name of EXAMPLE_PRODUCTS.filter((n) => n !== "Focaccia" && n !== "Seeded Rye")) {
+      await createProduct(b.admin, { name });
+    }
+
+    const preview = await previewOrderSheet(b.production, workbook("orders-example-errors.xlsx"));
+
+    // Row 5 ("six"), 6 (-4), 9 (no date), 10 (12.5) and 11 ("Fax") have row errors, and their names still count.
+    expect(preview.unknownCustomers).toEqual([
+      { name: "Northgate Grocer", rowCount: 4 },
+      { name: "Saltbush Deli", rowCount: 3 },
+    ]);
+    expect(preview.unknownProducts).toEqual([
+      { name: "Focaccia", rowCount: 1 },
+      { name: "Seeded Rye", rowCount: 2 },
+      { name: "Sourdough", rowCount: 1 },
+    ]);
+    expect(preview.rowErrors.map((e) => [e.row, e.column])).toEqual([
+      [5, "Quantity"],
+      [6, "Quantity"],
+      [8, "Customer"],
+      [9, "Delivery Date"],
+      [10, "Quantity"],
+      [11, "Source"],
+    ]);
   });
 
   it("importing it writes nothing, not even its valid Orders", async () => {

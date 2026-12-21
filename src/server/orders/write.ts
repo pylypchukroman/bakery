@@ -1,12 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import type { Tx } from "../db/client";
 import { order, orderAudit, orderLine } from "../db/schema";
 import type { RequestContext } from "../request-context";
 import type { OrderSource } from "./sources";
-
-/** A transaction or the database: anything Orders can be written through. */
-export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** An Order already validated against the Organization's catalog. */
 export type ValidOrder = {

@@ -10,6 +10,12 @@ export function createDb(url: string) {
 
 export type Db = ReturnType<typeof createDb>["db"];
 
+/** An open transaction on the database. */
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** The database or a transaction on it: anything a query can run through. */
+export type Queryable = Db | Tx;
+
 let instance: ReturnType<typeof createDb> | undefined;
 
 /** The app's database, from DATABASE_URL. Created on first use. */

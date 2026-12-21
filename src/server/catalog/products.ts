@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
-import { getDb } from "../db/client";
+import { getDb, type Queryable } from "../db/client";
 import { NotFoundError, ValidationError } from "../errors";
 import { product } from "../db/schema";
 import { requireRole, type RequestContext } from "../request-context";
-import { claimNameFromAliases, type Queryable } from "./aliases";
+import { claimNameFromAliases } from "./aliases";
 import { cleanName, isUniqueViolation, nameKey } from "./names";
 
 export type Product = { id: string; name: string; active: boolean };
