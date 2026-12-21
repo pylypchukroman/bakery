@@ -20,8 +20,8 @@ const MATCH_ROLES = ["org_admin", "production"] as const;
 
 /** The two kinds of record that take aliases, described once so their rules can't drift apart. */
 const KINDS = {
-  Product: { record: product, alias: productAlias, owner: productAlias.productId },
-  Customer: { record: customer, alias: customerAlias, owner: customerAlias.customerId },
+  Product: { record: product, alias: productAlias, owner: productAlias.productId, ownerColumn: (productId: string) => ({ productId }) },
+  Customer: { record: customer, alias: customerAlias, owner: customerAlias.customerId, ownerColumn: (customerId: string) => ({ customerId }) },
 } as const;
 type Kind = keyof typeof KINDS;
 
@@ -82,16 +82,16 @@ export async function claimNameFromAliases(db: Queryable, ctx: RequestContext, k
     .where(and(eq(alias.organizationId, ctx.organizationId), eq(alias.nameKey, nameKey(name))));
   if (!taken) return;
   if (taken.ownerId !== ownerId) {
-    throw new ValidationError(`"${cleanName(name)}" is already matched to ${await describe(db, kind, taken.ownerId)}.`);
+    throw new ValidationError(`"${cleanName(name)}" is already matched to ${await recordLabel(db, ctx, kind, taken.ownerId)}.`);
   }
-  await db.delete(alias).where(eq(alias.id, taken.id));
+  await db.delete(alias).where(and(eq(alias.id, taken.id), eq(alias.organizationId, ctx.organizationId)));
 }
 
 async function addAlias(ctx: RequestContext, kind: Kind, rawName: string, ownerId: string) {
   const name = cleanName(rawName);
   if (!name) throw new ValidationError("A name to match can't be empty.");
   const key = nameKey(name);
-  const { record, alias, owner } = KINDS[kind];
+  const { record, alias, owner, ownerColumn } = KINDS[kind];
   try {
     return await getDb().transaction(async (tx) => {
       const [target] = await tx
@@ -110,13 +110,12 @@ async function addAlias(ctx: RequestContext, kind: Kind, rawName: string, ownerI
         .where(and(eq(alias.organizationId, ctx.organizationId), eq(alias.nameKey, key)));
       if (existing) {
         if (existing.ownerId === ownerId) return existing;
-        throw new ValidationError(`"${name}" is already matched to ${await describe(tx, kind, existing.ownerId)}.`);
+        throw new ValidationError(`"${name}" is already matched to ${await recordLabel(tx, ctx, kind, existing.ownerId)}.`);
       }
-      const values = { id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: key };
-      const [row] =
-        kind === "Product"
-          ? await tx.insert(productAlias).values({ ...values, productId: ownerId }).returning({ id: alias.id, name: alias.name, ownerId: owner })
-          : await tx.insert(customerAlias).values({ ...values, customerId: ownerId }).returning({ id: alias.id, name: alias.name, ownerId: owner });
+      const [row] = await tx
+        .insert(alias)
+        .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: key, ...ownerColumn(ownerId) })
+        .returning({ id: alias.id, name: alias.name, ownerId: owner });
       return row;
     });
   } catch (error) {
@@ -143,8 +142,12 @@ async function removeAlias(ctx: RequestContext, kind: Kind, aliasId: string) {
   if (!removed.length) throw new NotFoundError(`${kind} alias`);
 }
 
-async function describe(db: Queryable, kind: Kind, id: string): Promise<string> {
+/** "Product Sourdough Loaf": how a record of the caller's Organization is named in messages. */
+async function recordLabel(db: Queryable, ctx: RequestContext, kind: Kind, id: string): Promise<string> {
   const { record } = KINDS[kind];
-  const [row] = await db.select({ name: record.name }).from(record).where(eq(record.id, id));
+  const [row] = await db
+    .select({ name: record.name })
+    .from(record)
+    .where(and(eq(record.id, id), eq(record.organizationId, ctx.organizationId)));
   return `${kind} ${row?.name ?? "(removed)"}`;
 }

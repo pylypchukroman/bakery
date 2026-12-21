@@ -174,7 +174,6 @@ export async function acceptInvitation(
   return { organizationId: found.organizationId, userId, email: found.email };
 }
 
-
 /**
  * Locks the Organization's Memberships for the rest of the transaction and
  * returns the target, so concurrent changes can't remove every org_admin.
