@@ -45,3 +45,6 @@ next-env.d.ts
 
 # real bakery data
 data/samples/
+
+# agent worktrees
+.claude/worktrees/
