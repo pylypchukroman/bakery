@@ -1,4 +1,5 @@
 import { getAuth } from "../auth";
+import { defaultOrganizationId } from "../request-context";
 
 /**
  * Creates a User who can sign in with email and password, without any Membership.
@@ -25,13 +26,33 @@ export async function createUserWithPassword(input: { name: string; email: strin
  * Inside a Next.js server action the cookie is also set on the response.
  */
 export async function signInToOrganization(email: string, password: string, organizationId: string): Promise<Headers> {
-  const auth = getAuth();
-  const { headers: signInHeaders } = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
-  const cookie = signInHeaders
+  const { headers } = await signInWithPassword(email, password);
+  await getAuth().api.setActiveOrganization({ headers, body: { organizationId } });
+  return headers;
+}
+
+/**
+ * Signs in with email and password and makes the user's default Organization
+ * (their newest Membership) the session's active one, so the session stays in
+ * it even if they join another Organization meanwhile. Throws Better Auth's
+ * APIError on wrong credentials. Like signInToOrganization, sets the cookie
+ * inside a Next.js server action.
+ */
+export async function signInMember(email: string, password: string): Promise<Headers> {
+  const { headers, userId } = await signInWithPassword(email, password);
+  const organizationId = await defaultOrganizationId(userId);
+  if (organizationId) await getAuth().api.setActiveOrganization({ headers, body: { organizationId } });
+  return headers;
+}
+
+async function signInWithPassword(email: string, password: string) {
+  const { headers: responseHeaders, response } = await getAuth().api.signInEmail({
+    body: { email, password },
+    returnHeaders: true,
+  });
+  const cookie = responseHeaders
     .getSetCookie()
     .map((c) => c.split(";")[0])
     .join("; ");
-  const headers = new Headers({ cookie });
-  await auth.api.setActiveOrganization({ headers, body: { organizationId } });
-  return headers;
+  return { headers: new Headers({ cookie }), userId: response.user.id };
 }

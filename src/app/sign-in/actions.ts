@@ -4,13 +4,11 @@ import { APIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "@/server/auth";
+import { signInMember } from "@/server/organizations";
 
 export async function signInAction(_prev: string | null, form: FormData): Promise<string | null> {
   try {
-    await getAuth().api.signInEmail({
-      body: { email: String(form.get("email") ?? ""), password: String(form.get("password") ?? "") },
-      headers: await headers(),
-    });
+    await signInMember(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
   } catch (error) {
     if (error instanceof APIError) return "Wrong email or password.";
     throw error;

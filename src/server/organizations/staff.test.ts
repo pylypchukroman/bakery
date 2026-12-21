@@ -72,9 +72,11 @@ describe("staff: invitations", () => {
     const headers = await signInToOrganization(accepted.email, "password-admin-1", accepted.organizationId);
 
     expect(await resolveRequestContext(headers)).toMatchObject({ organizationId: a.organizationId, role: "production" });
+    // A later session with no active Organization also lands in the newest Membership's.
     expect(await resolveRequestContext(await signIn("bob@b.test", "password-admin-1"))).toMatchObject({
-      organizationId: b.organizationId,
+      organizationId: a.organizationId,
     });
+    expect(b.organizationId).not.toBe(a.organizationId);
   });
 
   it("describes a pending invitation for the accept page, and hides canceled ones", async () => {
