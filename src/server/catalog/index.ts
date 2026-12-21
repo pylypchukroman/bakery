@@ -8,6 +8,7 @@ export {
   type Product,
 } from "./products";
 export {
+  confirmNewCustomer,
   createCustomer,
   deactivateCustomer,
   getCustomer,
@@ -19,3 +20,13 @@ export {
   type Customer,
   type Weekday,
 } from "./customers";
+export {
+  listCustomerAliases,
+  listProductAliases,
+  matchCustomerName,
+  matchProductName,
+  removeCustomerAlias,
+  removeProductAlias,
+  type CustomerAlias,
+  type ProductAlias,
+} from "./aliases";

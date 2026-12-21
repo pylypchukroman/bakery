@@ -28,3 +28,5 @@ export {
 } from "./import";
 export { ORDER_SOURCE_LABELS } from "./sources";
 export { MAX_SHEET_BYTES } from "./sheet";
+// Matching unknown Order Sheet names is an import operation; the aliases live in the catalog.
+export { confirmNewCustomer, matchCustomerName, matchProductName } from "../catalog";

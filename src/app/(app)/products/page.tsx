@@ -1,18 +1,19 @@
-import { listProducts } from "@/server/catalog";
+import { listProductAliases, listProducts, type ProductAlias } from "@/server/catalog";
 import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { CreateProductForm, ProductRow } from "./product-forms";
+import { AliasList, CreateProductForm, ProductRow } from "./product-forms";
 
 export default async function ProductsPage() {
   const ctx = await requirePageContext();
-  let products;
+  let products, aliases: ProductAlias[];
   try {
-    products = await listProducts(ctx);
+    [products, aliases] = await Promise.all([listProducts(ctx), listProductAliases(ctx)]);
   } catch (error) {
     if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Products.</p>;
     throw error;
   }
   const canEdit = ctx.role === "org_admin";
+  const aliasesOf = Map.groupBy(aliases, (a) => a.productId);
 
   return (
     <>
@@ -26,17 +27,21 @@ export default async function ProductsPage() {
             <tr>
               <th>Name</th>
               <th>Status</th>
+              <th>Also matched as</th>
               {canEdit && <th />}
             </tr>
           </thead>
           <tbody>
             {products.map((product) =>
               canEdit ? (
-                <ProductRow key={product.id} product={product} />
+                <ProductRow key={product.id} product={product} aliases={aliasesOf.get(product.id) ?? []} />
               ) : (
                 <tr key={product.id}>
                   <td>{product.name}</td>
                   <td>{product.active ? "Active" : "Inactive"}</td>
+                  <td>
+                    <AliasList aliases={aliasesOf.get(product.id) ?? []} canRemove={false} />
+                  </td>
                 </tr>
               ),
             )}

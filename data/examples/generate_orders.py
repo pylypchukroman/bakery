@@ -287,6 +287,17 @@ def main():
     write_layout_example(HERE / "orders-example-layout.xlsx")
     write_no_quantity_example(HERE / "orders-example-no-quantity.xlsx")
 
+    # A valid sheet whose names differ from the catalog's: they must be matched once.
+    names = [
+        [date(2026, 12, 22), "Fernwood Cafe", "Croissant", 24, "Ordermentum", "OM-200002", "Customer name without the accent: match to Fernwood Café"],
+        [date(2026, 12, 22), "Fernwood Cafe", "Sourdough", 8, "Ordermentum", "OM-200002", "Unknown product name: match to Sourdough Loaf"],
+        [date(2026, 12, 23), "Bluegum Kitchen", "sourdough ", 6, "Phone", None, "Same unknown name, other case and a trailing space"],
+        [date(2026, 12, 23), "Bluegum Kitchen", "Brioche Bun", 30, "Phone", None, "Valid row"],
+    ]
+    wb = Workbook()
+    write_sheet(wb.active, names)
+    wb.save(HERE / "orders-example-names.xlsx")
+
     print(f"orders-example.xlsx: {len(history)} history rows, {len(upcoming)} upcoming rows")
     print(f"orders-example-errors.xlsx: {len(errors)} rows")
 
