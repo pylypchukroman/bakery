@@ -1,0 +1,176 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createCustomer, createProduct, listCustomers, listProducts } from "@/server/catalog";
+import { listInvitations } from "@/server/organizations";
+import { listOrders } from "@/server/orders";
+import { exampleBakery, exampleSheet, newBakery } from "../../../tests/support/example-sheets";
+import { signIn } from "../../../tests/support/sign-in";
+
+// Pages and server actions of every signed-in route group, called as Next.js
+// would. The request is the only stand-in: `headers()` returns whatever this
+// test puts in `request`.
+let request = new Headers();
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => request }));
+vi.mock("next/cache", () => ({ refresh: () => {}, revalidatePath: () => {} }));
+
+const customers = await import("./customers/actions");
+const products = await import("./products/actions");
+const orders = await import("./orders/actions");
+const importing = await import("./orders/import/actions");
+const settings = await import("./settings/actions");
+const pages = {
+  customers: (await import("./customers/page")).default,
+  products: (await import("./products/page")).default,
+  orders: (await import("./orders/page")).default,
+  newOrder: (await import("./orders/new/page")).default,
+  order: (await import("./orders/[id]/page")).default,
+  editOrder: (await import("./orders/[id]/edit/page")).default,
+  importing: (await import("./orders/import/page")).default,
+  settings: (await import("./settings/page")).default,
+};
+
+const ALL = { from: "2026-01-01", to: "2027-12-31" };
+
+/** A form with these fields, plus an organization id that must never be read. */
+function form(fields: Record<string, string | string[] | File>, organizationId = "org-from-request") {
+  const data = new FormData();
+  data.set("organizationId", organizationId);
+  for (const [key, value] of Object.entries(fields)) {
+    for (const v of Array.isArray(value) ? value : [value]) data.append(key, v);
+  }
+  return data;
+}
+
+/** Runs a page or action without a session: it must redirect to /sign-in before doing anything. */
+async function expectSignIn(call: () => Promise<unknown>) {
+  await expect(call()).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_REDIRECT;[a-z]+;\/sign-in;/) });
+}
+
+const params = <T>(value: T) => Promise.resolve(value);
+const pageProps = { params: params({ id: "any" }), searchParams: params({}) } as never;
+
+/** Bakery A, where the caller is signed in as org_admin, and Bakery B, whose id the request names. */
+async function twoBakeries() {
+  const a = await exampleBakery("bakery-a");
+  const b = await newBakery("bakery-b");
+  request = await signIn("admin@bakery-a.test", "password-123-abc");
+  return { a, b };
+}
+
+beforeEach(() => {
+  request = new Headers();
+});
+
+describe("products", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.products());
+    await expectSignIn(() => products.createProductAction(null, form({ name: "Rye" })));
+    await expectSignIn(() => products.renameProductAction(null, form({ id: "x", name: "Rye" })));
+    await expectSignIn(() => products.setProductActiveAction(null, form({ id: "x", active: "false" })));
+    await expectSignIn(() => products.removeProductAliasAction(null, form({ aliasId: "x" })));
+  });
+
+  it("creates in the session's Organization, whatever the request names", async () => {
+    const { a, b } = await twoBakeries();
+
+    expect(await products.createProductAction(null, form({ name: "Rye Sourdough" }, b.admin.organizationId))).toBeNull();
+
+    expect((await listProducts(a.admin)).map((p) => p.name)).toContain("Rye Sourdough");
+    expect(await listProducts(b.admin)).toEqual([]);
+  });
+});
+
+describe("customers", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.customers(pageProps));
+    await expectSignIn(() => customers.createCustomerAction(form({ name: "Deli" })));
+    await expectSignIn(() => customers.updateCustomerAction(form({ id: "x", name: "Deli" })));
+    await expectSignIn(() => customers.setCustomerActiveAction(form({ id: "x", active: "false" })));
+    await expectSignIn(() => customers.removeCustomerAliasAction(form({ aliasId: "x" })));
+  });
+
+  it("creates in the session's Organization, whatever the request names", async () => {
+    const { a, b } = await twoBakeries();
+
+    await expect(customers.createCustomerAction(form({ name: "Harbour Deli" }, b.admin.organizationId))).rejects.toMatchObject({
+      digest: expect.stringMatching(/;\/customers;/),
+    });
+
+    expect((await listCustomers(a.admin)).map((c) => c.name)).toContain("Harbour Deli");
+    expect(await listCustomers(b.admin)).toEqual([]);
+  });
+});
+
+describe("orders", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.orders(pageProps));
+    await expectSignIn(() => pages.newOrder(pageProps));
+    await expectSignIn(() => pages.order(pageProps));
+    await expectSignIn(() => pages.editOrder(pageProps));
+    await expectSignIn(() => orders.saveOrderAction(null, form({ customerId: "x", deliveryDate: "2026-12-22", source: "phone" })));
+    await expectSignIn(() => orders.deleteOrderAction(null, form({ id: "x" })));
+  });
+
+  it("saves in the session's Organization, whatever the request names", async () => {
+    const { a, b } = await twoBakeries();
+    const customer = await createCustomer(a.admin, { name: "Harbour Deli" });
+    const product = await createProduct(a.admin, { name: "Rye Sourdough" });
+
+    await expect(
+      orders.saveOrderAction(
+        null,
+        form(
+          { customerId: customer.id, deliveryDate: "2026-12-22", source: "phone", row: "0", "productId.0": product.id, "quantity.0": "4" },
+          b.admin.organizationId,
+        ),
+      ),
+    ).rejects.toMatchObject({ digest: expect.stringMatching(/;\/orders\/[^;]+;/) });
+
+    expect(await listOrders(a.admin, ALL)).toHaveLength(1);
+    expect(await listOrders(b.admin, ALL)).toEqual([]);
+  });
+});
+
+describe("orders/import", () => {
+  const sheet = () => {
+    const { bytes, fileName } = exampleSheet("orders-example.xlsx");
+    return new File([new Uint8Array(bytes)], fileName);
+  };
+
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.importing());
+    await expectSignIn(() => importing.previewSheetAction(form({ file: sheet() })));
+    await expectSignIn(() => importing.importSheetAction(form({ file: sheet() })));
+    await expectSignIn(() => importing.matchNameAction({ kind: "newCustomer", name: "Harbour Deli" }));
+  });
+
+  it("previews against the session's Organization, whatever the request names", async () => {
+    const { b } = await twoBakeries();
+
+    const result = await importing.previewSheetAction(form({ file: sheet() }, b.admin.organizationId));
+
+    expect(result).toMatchObject({ preview: { unknownCustomers: [], unknownProducts: [], canImport: true } });
+  });
+});
+
+describe("settings", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.settings());
+    await expectSignIn(() => settings.updateTimezoneAction(null, form({ timezone: "UTC" })));
+    await expectSignIn(() => settings.inviteMemberAction(null, form({ email: "pat@x.test", role: "baker" })));
+    await expectSignIn(() => settings.cancelInvitationAction(null, form({ invitationId: "x" })));
+    await expectSignIn(() => settings.changeMemberRoleAction(null, form({ memberId: "x", role: "baker" })));
+    await expectSignIn(() => settings.removeMemberAction(null, form({ memberId: "x" })));
+  });
+
+  it("invites into the session's Organization, whatever the request names", async () => {
+    const { a, b } = await twoBakeries();
+    request.set("host", "localhost:3000");
+
+    const result = await settings.inviteMemberAction(null, form({ email: "pat@x.test", role: "baker" }, b.admin.organizationId));
+
+    expect(result).toMatchObject({ notice: expect.stringMatching(/pat@x.test/) });
+    expect((await listInvitations(a.admin)).map((i) => i.email)).toEqual(["pat@x.test"]);
+    expect(await listInvitations(b.admin)).toEqual([]);
+  });
+});

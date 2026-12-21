@@ -207,6 +207,48 @@ def add_readme(wb):
     ws.column_dimensions["A"].width = 110
 
 
+MODIFIED_DATE = date(2026, 12, 1)
+
+
+def modify_one_order(rows, customer, day):
+    positions = [i for i, r in enumerate(rows) if r[0] == day and r[1] == customer]
+    assert len(positions) >= 2, "the modified Order needs at least two lines"
+    rows = [list(r) for r in rows]
+    rows[positions[0]][3] += 5
+    del rows[positions[-1]]
+    return rows
+
+
+def write_layout_example(path):
+    """A small valid sheet laid out loosely: tests that the reader tolerates it."""
+    wb = Workbook()
+    add_readme(wb)
+    wb.move_sheet("Read me", offset=-1)  # the Orders sheet is not the first one
+    ws = wb["Sheet"]
+    ws.title = "Orders"
+    # Shuffled columns, odd case and spacing, an extra column, no Order Ref or Notes.
+    ws.append(["  customer ", "PRODUCT", "Delivery date", "Driver", "quantity", "source"])
+    ws.append(["Fernwood Café", "Croissant", date(2026, 12, 22), "Sam", 24, "ORDERMENTUM"])
+    ws.append([])
+    ws.append(["fernwood café ", " croissant", "2026-12-23", "Sam", 20, "ordermentum"])
+    ws.append(["Fernwood Café", "Sourdough Loaf", "2026-12-23", None, 8, "Ordermentum"])
+    ws.append([None, None, None, None, None, None])
+    ws["C2"].number_format = "yyyy-mm-dd"
+    wb.save(path)
+
+
+def write_no_quantity_example(path):
+    """Valid rows, but the required Quantity column is missing: one file-level error."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Orders"
+    ws.append(["Delivery Date", "Customer", "Product", "Source", "Order Ref", "Notes"])
+    ws.append([date(2026, 12, 22), "Fernwood Café", "Croissant", "Ordermentum", "OM-200001", None])
+    ws.append([date(2026, 12, 22), "Fernwood Café", "Sourdough Loaf", "Ordermentum", "OM-200001", None])
+    ws["A2"].number_format = ws["A3"].number_format = "yyyy-mm-dd"
+    wb.save(path)
+
+
 def main():
     history = build_rows(daterange(HISTORY_START, HISTORY_END))
     upcoming = build_rows(FUTURE_DATES, partial=True)
@@ -215,6 +257,14 @@ def main():
     write_sheet(wb.active, history + upcoming)
     add_readme(wb)
     wb.save(HERE / "orders-example.xlsx")
+
+    # The same sheet after one Order changed: Fernwood Café on MODIFIED_DATE has
+    # its first quantity raised and its last line removed. Every other row is identical.
+    modified = modify_one_order(history + upcoming, "Fernwood Café", MODIFIED_DATE)
+    wb = Workbook()
+    write_sheet(wb.active, modified)
+    add_readme(wb)
+    wb.save(HERE / "orders-example-modified.xlsx")
 
     errors = [
         [date(2026, 12, 22), "Fernwood Café", "Croissant", 24, "Ordermentum", "OM-200001", "Valid row"],
@@ -233,6 +283,20 @@ def main():
     wb = Workbook()
     write_sheet(wb.active, errors)
     wb.save(HERE / "orders-example-errors.xlsx")
+
+    write_layout_example(HERE / "orders-example-layout.xlsx")
+    write_no_quantity_example(HERE / "orders-example-no-quantity.xlsx")
+
+    # A valid sheet whose names differ from the catalog's: they must be matched once.
+    names = [
+        [date(2026, 12, 22), "Fernwood Cafe", "Croissant", 24, "Ordermentum", "OM-200002", "Customer name without the accent: match to Fernwood Café"],
+        [date(2026, 12, 22), "Fernwood Cafe", "Sourdough", 8, "Ordermentum", "OM-200002", "Unknown product name: match to Sourdough Loaf"],
+        [date(2026, 12, 23), "Bluegum Kitchen", "sourdough ", 6, "Phone", None, "Same unknown name, other case and a trailing space"],
+        [date(2026, 12, 23), "Bluegum Kitchen", "Brioche Bun", 30, "Phone", None, "Valid row"],
+    ]
+    wb = Workbook()
+    write_sheet(wb.active, names)
+    wb.save(HERE / "orders-example-names.xlsx")
 
     print(f"orders-example.xlsx: {len(history)} history rows, {len(upcoming)} upcoming rows")
     print(f"orders-example-errors.xlsx: {len(errors)} rows")

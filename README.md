@@ -11,6 +11,40 @@ Not a B2B ordering portal: a tool that turns delivery demand into a shift plan (
 - [Architecture decision records](docs/adr/)
 - [Example Order Sheets](data/examples/)
 
+## Development
+
+Needs Node 26, npm and Docker.
+
+```sh
+npm install
+npm run db:up                  # Postgres 17 in Docker (container bakery-postgres, port 54329)
+cp .env.example .env.local     # then set BETTER_AUTH_SECRET
+npm run db:migrate
+npm run db:seed                # two Organizations, each with one org_admin
+npm run dev
+```
+
+Sign in as `admin@wattle-street.test` (the bakery) or `admin@second-bakery.test` (an empty second Organization), with the `SEED_PASSWORD` from `.env.local`.
+
+An org admin manages staff and the timezone at `/settings`. There is no email service yet: inviting someone shows a link (`/invite/<token>`, valid 7 days) for the admin to send them; opening it lets them set a password (or confirm their existing one) and signs them in to that Organization. Someone who belongs to several Organizations works, after signing in, in the one they joined most recently.
+
+After changing `src/server/db/schema.ts`, run `npm run db:generate` to write a migration into `drizzle/`.
+
+## Tests
+
+```sh
+npm run db:up   # once
+npm test
+```
+
+Tests run against real Postgres. Each run migrates a throwaway template database, each test file gets its own copy of it, and every table is emptied before each test. Nothing touches the dev database, and several runs (for example from different worktrees) can share the container at once. Set `TEST_DATABASE_ADMIN_URL` to use a different server.
+
+## Code layout
+
+- `src/server/`: domain modules (plain TypeScript). Every operation takes a `RequestContext` (organization, user, role) built on the server from the session; none accepts an organization id from the client.
+- `src/app/`: Next.js pages and route handlers, thin callers of the domain modules.
+- `tests/support/`: the test database harness.
+
 ## Status
 
-Phase 0: planning. No code yet.
+Phase 1 in progress: sign-in, Organizations, staff and roles.
