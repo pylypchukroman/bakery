@@ -1,7 +1,8 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listProductAliases, listProducts, type ProductAlias } from "@/server/catalog";
 import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { AliasList, CreateProductForm, ProductRow } from "./product-forms";
+import { ActiveBadge, AliasList, CreateProductForm, ProductRow } from "./product-forms";
 
 export default async function ProductsPage() {
   const ctx = await requirePageContext();
@@ -20,34 +21,41 @@ export default async function ProductsPage() {
       <h1>Products</h1>
       {canEdit && <CreateProductForm />}
       {products.length === 0 ? (
-        <p>No Products yet.</p>
+        <p className="text-muted-foreground">No Products yet.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Status</th>
-              <th>Also matched as</th>
-              {canEdit && <th />}
-            </tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Also matched as</TableHead>
+              {canEdit && (
+                <TableHead>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              )}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {products.map((product) =>
               canEdit ? (
                 <ProductRow key={product.id} product={product} aliases={aliasesOf.get(product.id) ?? []} />
               ) : (
-                <tr key={product.id}>
-                  <td>{product.name}</td>
-                  <td>{product.active ? "Active" : "Inactive"}</td>
-                  <td>
+                <TableRow key={product.id}>
+                  <TableCell>{product.name}</TableCell>
+                  <TableCell>
+                    <ActiveBadge active={product.active} />
+                  </TableCell>
+                  <TableCell>
                     <AliasList aliases={aliasesOf.get(product.id) ?? []} canRemove={false} />
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ),
             )}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
     </>
   );
 }
+

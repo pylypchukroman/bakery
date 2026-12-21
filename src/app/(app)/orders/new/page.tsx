@@ -1,5 +1,10 @@
+import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Field } from "@/components/field";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { listCustomers } from "@/server/catalog";
 import { getOrganization } from "@/server/organizations";
 import { findOrder } from "@/server/orders";
@@ -30,27 +35,31 @@ export default async function NewOrderPage({ searchParams }: PageProps<"/orders/
   return (
     <>
       <p>
-        <Link href="/orders">← Orders</Link>
+        <Link href="/orders" className="inline-flex items-center gap-1">
+          <ArrowLeftIcon aria-hidden className="size-4" />
+          Orders
+        </Link>
       </p>
       <h1>New Order</h1>
-      <form style={{ display: "flex", gap: "1rem", alignItems: "end", marginBottom: "1rem" }}>
-        <label>
-          Customer{" "}
-          <select name="customerId" defaultValue={customer?.id ?? ""} required>
-            <option value="" disabled>
+      <form className="flex flex-wrap items-end gap-3">
+        <Field label="Customer">
+          <NativeSelect name="customerId" defaultValue={customer?.id ?? ""} required>
+            <NativeSelectOption value="" disabled>
               Choose…
-            </option>
+            </NativeSelectOption>
             {customers.map((c) => (
-              <option key={c.id} value={c.id}>
+              <NativeSelectOption key={c.id} value={c.id}>
                 {c.name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <label>
-          Delivery Date <input type="date" name="deliveryDate" defaultValue={deliveryDate ?? tomorrow} required />
-        </label>
-        <button type="submit">Continue</button>
+          </NativeSelect>
+        </Field>
+        <Field label="Delivery Date">
+          <Input type="date" name="deliveryDate" defaultValue={deliveryDate ?? tomorrow} required className="w-auto" />
+        </Field>
+        <Button type="submit" variant="secondary">
+          Continue
+        </Button>
       </form>
       {customer && deliveryDate && (
         <OrderForm

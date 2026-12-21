@@ -1,3 +1,8 @@
+import { StatusText } from "@/components/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { listCustomerAliases, type CustomerAlias } from "@/server/catalog/aliases";
 import { listCustomers, WEEKDAYS, type Weekday } from "@/server/catalog/customers";
 import { requirePageContext } from "@/server/page-context";
@@ -20,10 +25,10 @@ const LABELS: Record<Weekday, string> = {
 
 function WeekdayBoxes({ checked = [] }: { checked?: readonly Weekday[] }) {
   return (
-    <span style={{ display: "inline-flex", gap: "0.5rem" }}>
+    <span className="inline-flex flex-wrap gap-x-3 gap-y-1">
       {WEEKDAYS.map((day) => (
-        <label key={day}>
-          <input type="checkbox" name="deliveryWeekdays" value={day} defaultChecked={checked.includes(day)} />{" "}
+        <label key={day} className="inline-flex items-center gap-1.5 text-sm">
+          <input type="checkbox" name="deliveryWeekdays" value={day} defaultChecked={checked.includes(day)} />
           {LABELS[day]}
         </label>
       ))}
@@ -35,19 +40,21 @@ function WeekdayBoxes({ checked = [] }: { checked?: readonly Weekday[] }) {
 function Aliases({ aliases, canRemove }: { aliases: CustomerAlias[]; canRemove: boolean }) {
   if (aliases.length === 0) return null;
   return (
-    <span style={{ display: "inline-flex", gap: "0.5rem", alignItems: "center" }}>
+    <span className="inline-flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
       Also matched as:
       {aliases.map((alias) =>
         canRemove ? (
-          <form key={alias.id} action={removeCustomerAliasAction} style={{ display: "inline-flex", gap: "0.25rem" }}>
+          <form key={alias.id} action={removeCustomerAliasAction} className="inline-flex items-center gap-1 text-foreground">
             <input type="hidden" name="aliasId" value={alias.id} />
             &quot;{alias.name}&quot;
-            <button type="submit" aria-label={`Remove the name "${alias.name}"`}>
+            <Button type="submit" variant="ghost" size="sm" aria-label={`Remove the name "${alias.name}"`}>
               Remove
-            </button>
+            </Button>
           </form>
         ) : (
-          <span key={alias.id}>&quot;{alias.name}&quot;</span>
+          <span key={alias.id} className="text-foreground">
+            &quot;{alias.name}&quot;
+          </span>
         ),
       )}
     </span>
@@ -66,36 +73,47 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
   return (
     <>
       <h1>Customers</h1>
-      {typeof error === "string" && <p role="alert">{error}</p>}
+      {typeof error === "string" && (
+        <StatusText tone="error" role="alert">
+          {error}
+        </StatusText>
+      )}
 
       {canEdit && (
-        <form action={createCustomerAction} style={{ display: "flex", gap: "1rem", marginBottom: "1.5rem" }}>
-          <input name="name" placeholder="New Customer name" required />
+        <form action={createCustomerAction} className="flex flex-wrap items-center gap-3">
+          <Input name="name" placeholder="New Customer name" required aria-label="New Customer name" className="w-56" />
           <WeekdayBoxes />
-          <button type="submit">Add Customer</button>
+          <Button type="submit">Add Customer</Button>
         </form>
       )}
 
-      {customers.length === 0 && <p>No Customers yet.</p>}
-      <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: "0.75rem" }}>
+      {customers.length === 0 && <p className="text-muted-foreground">No Customers yet.</p>}
+      <ul className="grid gap-2">
         {customers.map((c) =>
           canEdit ? (
-            <li key={c.id} style={{ display: "flex", gap: "1rem", opacity: c.active ? 1 : 0.6 }}>
-              <form action={updateCustomerAction} style={{ display: "flex", gap: "1rem" }}>
-                <input type="hidden" name="id" value={c.id} />
-                <input name="name" defaultValue={c.name} required aria-label="Name" />
-                <WeekdayBoxes checked={c.deliveryWeekdays} />
-                <button type="submit">Save</button>
-              </form>
-              <form action={setCustomerActiveAction}>
-                <input type="hidden" name="id" value={c.id} />
-                <input type="hidden" name="active" value={String(!c.active)} />
-                <button type="submit">{c.active ? "Deactivate" : "Reactivate"}</button>
-              </form>
-              <Aliases aliases={aliasesOf.get(c.id) ?? []} canRemove />
+            <li key={c.id}>
+              <Card className={`flex-row flex-wrap items-center gap-3 px-4 py-3 ${c.active ? "" : "opacity-75"}`}>
+                <form action={updateCustomerAction} className="flex flex-wrap items-center gap-3">
+                  <input type="hidden" name="id" value={c.id} />
+                  <Input name="name" defaultValue={c.name} required aria-label="Name" className="w-56" />
+                  <WeekdayBoxes checked={c.deliveryWeekdays} />
+                  <Button type="submit" variant="outline">
+                    Save
+                  </Button>
+                </form>
+                <form action={setCustomerActiveAction}>
+                  <input type="hidden" name="id" value={c.id} />
+                  <input type="hidden" name="active" value={String(!c.active)} />
+                  <Button type="submit" variant="outline">
+                    {c.active ? "Deactivate" : "Reactivate"}
+                  </Button>
+                </form>
+                {!c.active && <Badge variant="outline">Inactive</Badge>}
+                <Aliases aliases={aliasesOf.get(c.id) ?? []} canRemove />
+              </Card>
             </li>
           ) : (
-            <li key={c.id} style={{ opacity: c.active ? 1 : 0.6 }}>
+            <li key={c.id} className={c.active ? "" : "opacity-75"}>
               <strong>{c.name}</strong> {c.deliveryWeekdays.map((d) => LABELS[d]).join(", ") || "no usual days"}
               {!c.active && " (inactive)"} <Aliases aliases={aliasesOf.get(c.id) ?? []} canRemove={false} />
             </li>
