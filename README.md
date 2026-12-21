@@ -1,13 +1,15 @@
 # Bakery
 
-Production-first система планування виробництва для wholesale пекарні.
+A production-first planning system for a wholesale bakery.
 
-Не B2B-портал замовлень — інструмент, який перекладає попит на доставку в план зміни: що місити, коли, що готувати заздалегідь.
+Not a B2B ordering portal: a tool that turns delivery demand into a shift plan (what to mix, when, and what to prepare ahead) and into the ingredients that must be on the shelf in time.
 
-## Документація
+## Documentation
 
-- [План продукту та архітектури](docs/plan.md)
+- [Product and architecture plan](docs/plan.md)
+- [Glossary](GLOSSARY.md)
+- [Architecture decision records](docs/adr/)
 
-## Статус
+## Status
 
-Phase 0 — планування. Код ще не почато.
+Phase 0: planning. No code yet.

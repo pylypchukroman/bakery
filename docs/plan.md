@@ -1,289 +1,334 @@
-# Production-first bakery system (ваша пекарня → потім SaaS)
+# Production-first bakery system (your bakery → SaaS later)
 
-Репозиторій порожній. Це **план продукту**, не старт коду. Рішення з уточнення:
+This is a **product plan**, not the start of the code. Terms come from [GLOSSARY.md](../GLOSSARY.md); decisions worth remembering are in [docs/adr/](adr/).
 
-- Не будуємо аналог існуючих платформ замовлень.
-- Перший користувач — **ваша пекарня** (ви пекар і знаєте процес зсередини).
-- Архітектура **зразу під майбутній SaaS** (`organizationId` на кожній таблиці).
-- Найбільший біль — **виробництво**: скільки пекти, коли, що готувати заздалегідь.
+Founding decisions:
 
----
-
-## Що змінилось порівняно з попереднім планом
-
-Попередній план все ще тягнув wholesale portal (магазин для кафе, ціни, cutoff, NL-замовлення). Це шлях у клон Upstock/Ordermentum.
-
-**Новий принцип:** замовлення — лише вхідні дані. Продукт — **план зміни на столі пекаря**.
-
-Кафе можуть і далі замовляти як зараз (телефон, WhatsApp, Ordermentum, Excel). Система не повинна вимагати, щоб клієнти змінили поведінку в MVP.
+- We are not building another ordering platform.
+- The first user is **your bakery** (you are the baker and know the process from the inside).
+- The architecture is **SaaS-ready from day one** (`organizationId` on every table).
+- The biggest pain is **production**: how much to bake, when, and what to prepare ahead.
+- The core is the **Production Plan**. Order storage, Recipes, stock and the Forecast either feed the plan or are derived from it.
 
 ---
 
-## Чому не клон (коротко з ринку)
+## What changed from the previous plan
 
-Ordermentum, Upstock, Fresho вже вміють: каталог, ціни клієнта, standing orders, cutoff, **суму SKU після cutoff**, інвойси, іноді POD.
+The previous plan kept only spec + demand + planner in the MVP and postponed recipes, stock and forecasting.
 
-Cybake / Streamline / BakeIQ вже вміють bakery ERP, але важкі, дорогі або не під ваш конкретний ритм зміни.
+Now in scope:
 
-**Чого в «production report» немає, а в пекарні є:**
+- **A database of all Orders**, with Ordermentum CSV import (both history and live demand).
+- **Recipes** on two levels: Dough → Product.
+- **Stock**: Stock Counts, Purchase Orders, and a Purchase List per Supplier.
+- **Forecast** of Product demand from past periods.
 
-- День роботи ≠ день доставки (круасани ламінують не в той день, коли віддають).
-- Етапи: mix → bulk → shape → retard → bake → finish.
-- Make-ahead / levain / lamination lead time.
-- Batch size і завантаження дек/печі — не «замовили 47, печемо 47».
-- Буфер на брак, роздріб, персонал, брак прогнозу.
-- План **на ніч і на ранок окремо**, не один список на добу.
+The principle is unchanged: orders are only input. The product is the **shift plan on the baker's bench**, and purchasing and forecasting are built on top of it.
 
-Це і є індивідуальний продукт: правила **вашої** пекарні, закодовані так, щоб пізніше інша пекарня мала свої правила в своєму `organization`.
+Cafés keep ordering the way they do now (Ordermentum, phone, WhatsApp). Standing Orders stay in Ordermentum; see [ADR-0001](adr/0001-standing-orders-stay-in-ordermentum.md).
 
 ---
 
-## Проблема
+## Why not a clone (market in brief)
 
-Пекар (або продакшн) щодня вручну перекладає «що віддати завтра» у «що місити сьогодні ввечері / формувати вночі / пекти о 4-й». Помилка тут — брак, недопек, зайві години, зіпсована випічка.
+Ordermentum, Upstock and Fresho already handle: catalogue, customer pricing, standing orders, cutoff, **SKU totals after cutoff**, invoices, sometimes POD.
 
-Ролі в MVP (всередині однієї пекарні):
+Cybake, Streamline and BakeIQ already do bakery ERP, but they are heavy, expensive, or not fitted to your particular shift rhythm.
 
-- `org_admin` — продукти, правила виробництва, попит, користувачі.
-- `production` — план зміни, коригування кількостей, друк листів.
-- `baker` (опційно той самий login) — тільки листи на зміну.
+**What a "production report" lacks but a bakery has:**
 
-**Не в MVP:** wholesale customer login, sales, driver.
+- Work day ≠ Delivery Date (croissants are laminated on a different day from when they ship).
+- Stages: mix → bulk → shape → retard → bake → finish.
+- Make-ahead, levain and lamination lead times.
+- Batch size and deck/oven capacity: not "47 ordered, bake 47".
+- Production Buffer for waste, retail and staff.
+- A plan **for the night and the morning separately**, not one list per day.
+- Butter for croissants is needed on lamination day, not delivery day, and purchasing must know that.
 
 ---
 
-## Ядро процесу (як має працювати)
+## Problem
+
+Every day the baker manually translates "what ships tomorrow" into "what to mix tonight / shape overnight / bake at 4 am", then works out in their head whether there is enough flour and butter and what to order from suppliers. Mistakes here mean waste, underbaking, extra hours, spoiled product, or a shift stopped for a missing ingredient.
+
+MVP roles (within one bakery):
+
+- `org_admin`: products, recipes, production rules, suppliers, users.
+- `production`: order import, shift plan, adjustments, Stock Counts, Purchase Orders, printing sheets.
+- `baker` (optionally the same login): shift sheets only.
+
+**Not in the MVP:** wholesale customer login, sales, driver.
+
+---
+
+## Core process
 
 ```mermaid
 flowchart TD
-  demand[DemandForDeliveryDate]
-  spec[ProductProductionSpec]
-  demand --> engine[ProductionPlanner]
-  spec --> engine
-  engine --> mix[MixPrepSheets]
-  engine --> bake[BakeSheets]
-  engine --> finish[FinishPackHint]
+  csv[Ordermentum CSV] --> orders[Orders]
+  manual[Phone / WhatsApp] --> orders
+  orders --> forecast[Forecast]
+  orders --> demand[Demand]
+  forecast --> demand
+  demand --> plan[Production Plan]
+  spec[Product stages + Production Buffer] --> plan
+  plan --> sheets[Mix / Shape / Bake sheets]
+  plan --> usage[Stock Item usage by date]
+  recipes[Recipes: Dough → Product] --> usage
+  usage --> stock[Stock on Hand]
+  counts[Stock Counts] --> stock
+  received[Purchase Orders received] --> stock
+  stock --> purchase[Purchase List]
+  usage --> purchase
 ```
 
-1. Є **попит на дату доставки** (standing + разові рядки, які вносить персонал).
-2. У кожного продукту є **spec**: етапи і зсув у годинах/днях відносно доставки.
-3. Планувальник розкладає кількість на **робочі дати і зміни** (evening / night / morning).
-4. Пекар бачить не інвойс клієнта, а: що місити, скільки замісів, що діставати з retard, що пекти, в якому порядку.
-5. Ручне коригування плану не ламає попит (override на день).
-
-**MVP зупиняється тут.** Фасування і доставка — наступний шар, коли листи виробництва вже правдиві.
+1. **Orders** arrive from an Ordermentum CSV or are entered by staff; each has an Order Source.
+2. **Demand** per Product and Delivery Date: before the Order Cutoff, the larger of (Orders, Forecast); after it, Orders only.
+3. The **Production Plan** spreads Demand + Production Buffer across work dates and shifts according to each product's stages.
+4. **Recipes** turn the plan into Stock Item usage by date.
+5. **Stock on Hand** = last Stock Count − planned usage + Purchase Orders received.
+6. The **Purchase List** shows what to order from each Supplier, and by when.
+7. Manual overrides of the plan and the Forecast never change the Orders.
 
 ---
 
-## Модель виробництва (головна сутність продукту)
+## Model
 
-Не `ProductionRequirement = SUM(order items)`.
+### Orders and Demand
 
-Для кожного продукту (приклад круасана):
+- An **Order** is one Customer, one Delivery Date, with lines per Product.
+- **Order Source**: `ordermentum_import`, `phone`, `whatsapp`, `other`.
+- CSV import is a manual upload: a one-off load of the full history, then daily after the cutoff.
+- Re-importing updates an Order by its Ordermentum number instead of duplicating it.
+- An Ordermentum product name is matched to a Product once (`ProductAlias`). Unmatched names block the import; nothing is skipped silently.
+- **Order Cutoff**: one per bakery, relative to the Delivery Date (e.g. 14:00 the day before).
+- **Horizon** for Demand and the Purchase List: 7 days, adjustable in settings.
 
-- Доставка в вівторок.
-- Shape/retard: понеділок вечір або вівторок ніч.
-- Mix/laminate: неділя або понеділок — залежить від **ваших** правил.
-- Bake: вівторок рано.
-- `piecesPerTray`, `batchSize`, `bufferPercent` або фіксований буфер.
+### Forecast
 
-Поля spec (MVP, без повної рецептури):
+See [ADR-0002](adr/0002-forecast-products-per-customer.md).
+
+- Median of the same weekday over the last 6 weeks, per Customer × Product, then summed per Product.
+- **Exceptional Days** (holidays, closures, a broken oven) are left out of the history.
+- **Forecast Override**: a manual quantity for a Product on a date, with a reason.
+- No ML until the simple rule's error has been measured on real data.
+
+### Production
+
+For each product (croissant example):
+
+- Delivery on Tuesday.
+- Shape/retard: Monday evening or Tuesday night.
+- Mix/laminate: Sunday or Monday, depending on **your** rules.
+- Bake: early Tuesday.
+
+Product spec fields:
 
 - `stages[]`: `{ name, offsetHoursFromDelivery, shiftHint, sortOrder }`
-- `batchSize` (nullable — якщо немає, показуємо штуки)
+- `batchSize` (nullable; if absent, show pieces)
 - `piecesPerTray` (nullable)
-- `bufferPercent`
+- `bufferPercent`: the Production Buffer
 - `active`
 
-Рецепти, гідратація, собівартість — **не MVP**. Спочатку час і кількість етапів.
+### Recipes
 
-Попит MVP:
+- A **Dough** (croissant dough, levain, sourdough base) has its own Recipe per kg and may contain other Doughs.
+- A **Product** uses a weight of Dough plus extras (chocolate, seeds) and Packaging.
+- Each Recipe line is consumed at a particular stage. Defaults:
+  - a Dough's Ingredients on that Dough's mix day;
+  - a Product's extras on its shape/bake day;
+  - Packaging on the Delivery Date.
+- The stage can be changed for any line.
+- Usage is calculated from what the plan says to **make** (including the Production Buffer), not from raw Demand.
 
-- `Customer` (мінімум: назва, дні доставки) — щоб потім фасувати, навіть якщо зараз план агрегований.
-- `StandingOrder` по днях тижня.
-- `DemandLine` / просте `Order` **тільки від персоналу** (джерело: phone, whatsapp, portal_export, standing).
+Hydration as a separate tool, and costing: not now.
 
-Немає shop, cart, customer-specific pricing в MVP. Ціни не вирішують, скільки місити.
+### Stock and purchasing
 
----
-
-## MVP vs далі
-
-**MVP (dogfood у вашій пекарні)**
-
-- Multi-tenant каркас (ви — org #1, seed org #2 для ізоляції).
-- Auth + ролі admin/production.
-- Продукти + production spec.
-- Попит: standing + ручне введення.
-- Двигун плану зміни.
-- Екран «сьогодні / завтра / вибір дати»: mix, shape, bake.
-- Друк / PDF листа на стіл.
-- Override кількості на день + причина.
-- Аудит змін плану.
-
-**Не MVP:** портал кафе, прайси, оплати, Xero, маршрути, водій, AI-чат, NLP замовлень, прогнози, склад борошна.
-
-**V2 (коли листи вже замінили Excel):** packing by customer, shorts/subs.
-
-**V3:** доставка / POD.
-
-**V4 SaaS:** онбординг другої пекарні, їхні spec, можливо імпорт CSV з Ordermentum.
-
-**AI пізніше, не першим:** не чатбот. Коли є історія планів vs факт: «типовий буфер для круасанів по вівторках». Кількість на зміну завжди рахує код, не LLM.
-
-Перша AI-фіча **відкладається**, поки система не проживе тиждень реальної зміни. Інакше AI маскує відсутність правил виробництва.
+- A **Stock Item** is an Ingredient or Packaging, with a base unit (kg, g, each).
+- Each Stock Item has one preferred **Supplier**, a pack size, and a **Safety Stock** (default 0).
+- Each Supplier has a lead time / order deadline and delivery days.
+- A **Stock Count** is a physical count that resets Stock on Hand.
+- A **Purchase Order** records "ordered from Supplier"; the orders themselves are still placed by phone/email. Receiving it adds the quantity to Stock on Hand.
+- **Purchase List** per Supplier: need until the next delivery − Stock on Hand − already ordered + Safety Stock, rounded up to whole packs, with an "order by" date.
 
 ---
 
-## Дані (SaaS-ready, одна жива пекарня)
+## Build order
 
-Кожна таблиця: `organizationId`.
+1. **Orders**: database and Ordermentum CSV import, manual entry.
+2. **Recipes + Production Plan**: Products, Doughs, stages; mix/shape/bake sheets from real Orders.
+3. **Stock and purchasing**: Stock Counts, Purchase Orders, Purchase List.
+4. **Forecast**: prediction, and Demand that includes the Forecast before the cutoff.
 
-- `Organization`, `User`, `Membership`
-- `Product`, `ProductCategory`
-- `ProductStage` (або JSON spec на продукті на старті — нормалізувати, коли правил стане багато)
+Import comes first because every later step needs real Orders, and by step 4 the history is already loaded and checked.
+
+**Not in this plan:** café portal, price lists, payments, Xero, routes, driver, AI chat, order NLP, Standing Orders in the app, automatic sync with the Ordermentum API, sending Purchase Orders to suppliers.
+
+**Later:** packing by customer, shorts/subs → delivery / POD → onboarding a second bakery (SaaS).
+
+**AI later, not first:** not a chatbot. Quantities in the plan and in purchasing are always calculated by code, never by an LLM.
+
+---
+
+## Data (SaaS-ready, one live bakery)
+
+Every table has `organizationId`.
+
+- `Organization`, `User`, `Membership`, `OrganizationSettings` (cutoff, horizon)
 - `Customer`
-- `StandingOrder`, `StandingOrderItem`
-- `DemandOrder`, `DemandItem` (внутрішнє введення)
-- `ProductionPlan` (на `workDate` + org)
-- `ProductionPlanLine` (product, stage, qty, batchCount, trayCount, overrideQty)
+- `Order` (customer, deliveryDate, source, externalNumber), `OrderLine`
+- `ImportBatch` (file, when, who, result)
+- `Product`, `ProductCategory`, `ProductAlias` (Ordermentum name → Product)
+- `ProductStage`
+- `Dough`
+- `RecipeLine` (owner: Product or Dough; component: Stock Item or Dough; quantity; consumption stage)
+- `ProductionPlan` (per `workDate`), `ProductionPlanLine` (product/dough, stage, qty, batchCount, trayCount, overrideQty)
+- `StockItem` (kind: ingredient | packaging, unit, packSize, safetyStock, preferredSupplierId)
+- `Supplier` (leadTime, delivery days)
+- `StockCount`, `StockCountLine`
+- `PurchaseOrder`, `PurchaseOrderLine` (ordered / received)
+- `ForecastOverride`, `ExceptionalDay`
 - `AuditLog`
 
-Пізніше: `Recipe`, `PackingTask`, `DeliveryRun`. Не зараз.
-
-Tenancy: фільтр у кожному запиті з дня 1. RLS — перед другими реальними даними.
+Tenancy: a filter on every query from day 1. RLS before any second real tenant's data.
 
 ---
 
-## Стек
+## Stack
 
-Один розробник, потім SaaS:
+One developer, SaaS later:
 
 - Next.js App Router, TypeScript
 - PostgreSQL + Drizzle
-- Auth.js або Better Auth
-- Inngest: згенерувати план після cutoff / щовечора
+- Auth.js or Better Auth
+- Inngest: recalculate the plan and Purchase List after an import / every evening
 - Vercel + Neon
 
-Без NestJS, без клієнтського app, без карт, без OpenAI в MVP.
+No NestJS, no client app, no maps, no OpenAI.
 
-Складність портфоліо тут — **доменний двигун і tenancy**, не кількість сервісів.
+The portfolio complexity here is **the domain engine and tenancy**, not the number of services.
 
 ---
 
-## Модулі API
+## API modules
 
 - `auth`, `organizations`, `users`
-- `products` (включно зі spec етапів)
-- `customers`, `demand` (standing + ручні рядки)
+- `orders` (import, manual entry, aliases)
+- `customers`
+- `products` (stages, recipes), `doughs`
 - `production` (generate, get-by-date, override, print)
+- `stock` (items, counts, on-hand)
+- `purchasing` (suppliers, purchase list, purchase orders)
+- `forecast` (get, overrides, exceptional days)
 - `audit`
 
-Немає `/shop`, `/ai`, `/deliveries` до відповідної фази.
+UI: one application:
 
-UI — один застосунок:
+- `/production`, `/production/[date]`: shift plan
+- `/orders`, `/orders/import`
+- `/products`, `/products/[id]`, `/doughs`
+- `/stock`, `/stock/count`
+- `/purchasing`, `/suppliers`
+- `/forecast`
+- `/customers`, `/settings`
 
-- `/production` — головна (план зміни)
-- `/production/[date]`
-- `/products`, `/products/[id]/process`
-- `/demand`, `/customers`
-- `/settings`
-
-Немає `/shop` у MVP.
+No `/shop`.
 
 ---
 
-## Безпека
+## Security
 
-Ті самі правила SaaS: IDOR-тести двох org, RBAC на API, валідація Zod. Немає публічних завантажень. Немає AI, який створює план без правил.
+The same SaaS rules: IDOR tests across two orgs, RBAC on the API, Zod validation. Ordermentum CSVs contain customer names: files are not public and samples are not committed. No AI creating a plan without rules.
 
-Типова помилка, якої уникаємо: зробити красивий магазин і «SUM(qty) as bake list».
+Typical mistakes we avoid: "SUM(qty) as bake list" and "SUM(recipe × orders) as shopping list" without stages and dates.
 
 ---
 
 ## Roadmap
 
-**Phase 0 — Ваш процес на папері (обов'язково до коду)**
+**Phase 0: your process on paper (required before code)**
 
-Сісти і розписати 8–15 реальних SKU вашої пекарні:
+- 8–15 real SKUs: name, delivery days, stages relative to delivery, batch / deck, buffer.
+- Doughs and Recipes for those SKUs.
+- 10–20 main Stock Items: Supplier, pack size, lead time, delivery days.
+- A sample Ordermentum CSV.
 
-- назва
-- дні доставки
-- етапи і коли відносно доставки
-- batch / дека
-- звідки береться цифра попиту сьогодні (Excel? голова? standing?)
+DoD: a SKU → stages → recipes table you accept as the truth of the shift.
 
-DoD: одна таблиця SKU → етапи, яку ви визнаєте правдою зміни.
+**Phase 1: Foundation**
 
-**Phase 1 — Foundation**
+Repo, database, auth, org. Seed: your bakery + an empty second one.
 
-Репо, БД, auth, org. Seed: ваша пекарня + порожня друга.
+DoD: the second org cannot see the first org's data.
 
-DoD: друга org не бачить продукти першої.
+**Phase 2: Orders**
 
-**Phase 2 — Spec + demand**
+Customers, Products, ProductAlias, CSV import, manual entry, full history.
 
-Продукти, етапи, standing, ручний попит.
+DoD: the full Ordermentum history is in the database; re-importing the same file duplicates nothing; every unmatched name is shown.
 
-DoD: «вівторок, Cafe X, 20 sourdough» живе в БД без порталу.
+**Phase 3: Recipes + Planner**
 
-**Phase 3 — Planner**
+Stages, Doughs, Recipes, `generatePlan(orgId, from, to)`: deterministic and covered by tests.
 
-Генерація `ProductionPlanLine` з попиту + spec.
+DoD: a croissant delivered on Wednesday appears in mix/shape on the right work days, and the mix sheet shows kg of dough, not pieces.
 
-DoD: круасан з доставкою в середу з'являється в mix/shape у правильні робочі дні (за вашими offsets).
+**Phase 4: Bench**
 
-**Phase 4 — Bench**
+Shift dashboard, printing, override, audit.
 
-Дашборд зміни, друк, override.
+DoD: you run one real shift from a sheet produced by the system, not from Excel.
 
-DoD: ви можете провести одну реальну зміну з листом із системи, не з Excel.
+**Phase 5: Stock + Purchasing**
 
-**Phase 5 — Лише після dogfood**
+Stock Items, Suppliers, Stock Counts, Purchase Orders, Purchase List.
 
-Packing або імпорт CSV замовлень. AI — ще пізніше.
+DoD: one week of purchasing is done from the Purchase List, and no shift stops for a missing ingredient.
+
+**Phase 6: Forecast**
+
+Forecast, Exceptional Days, Forecast Override, Demand before cutoff.
+
+DoD: forecast error per Product is visible on past weeks; the 7-day plan never falls below actual Orders.
 
 ---
 
-## Перші 10 задач (після Phase 0)
+## First 10 tasks (after Phase 0)
 
-1. Таблиця 8–15 SKU з етапами (ви заповнюєте; це спека двигуна).
+1. The SKU table with stages and recipes (you fill it in; it is the engine's spec).
 2. Scaffold Next.js + Drizzle + auth + `organizationId`.
-3. Тест ізоляції двох org.
-4. CRUD продуктів і етапів.
-5. Customers + standing orders (внутрішні).
-6. Ручне введення demand на дату.
-7. Функція `generatePlan(orgId, from, to)` — детермінована, покрита тестами на 2–3 SKU.
-8. Сторінка `/production/[date]` (mix / bake).
-9. Override + audit.
-10. Друк листа і seed реалістичних даних вашої пекарні.
+3. Two-org isolation test.
+4. Customers, Products, ProductAlias.
+5. Ordermentum CSV parser + ImportBatch, tested against the sample.
+6. Idempotent import and manual Order entry.
+7. Stages, Doughs, RecipeLines.
+8. `generatePlan(orgId, from, to)`: tests on 2–3 SKUs.
+9. The `/production/[date]` page (mix / shape / bake) + printing.
+10. Override + audit.
 
 ---
 
-## Що треба зняти з вашої зміни (Phase 0)
+## What to capture from your shift (Phase 0)
 
-Не інтерв'ю «ринку». Ваші відповіді:
-
-- Які 10 продуктів дають 80% обсягу?
-- Для кожного: коли mix, shape, retard, bake відносно години відвантаження?
-- План будуєте на календарний день чи на зміну (14:00–22:00 / 22:00–6:00)?
-- Печете з запасом? Скільки і на що (роздріб, брак, walk-in)?
-- Попит звідки: standing, WhatsApp, інша система, пам'ять?
-- Що ламає тиждень: свята, зламана піч, запізніле замовлення готелю?
-- Лист зараз — Excel, папір, голова? Що на ньому є, чого не вистачає?
-
-Без цього двигун буде чужим. Індивідуальний продукт починається з **ваших offsets**, не з generic bakery ERP.
+- Which 10 products make up 80% of volume?
+- For each: when are mix, shape, retard and bake relative to dispatch time?
+- Do you plan by calendar day or by shift (14:00–22:00 / 22:00–6:00)?
+- Do you bake extra? How much, and for what?
+- Which Doughs are shared by several products?
+- Which ingredients run out most often? Who supplies them, how often do they deliver, and how far ahead must you order?
+- What breaks a week: holidays, a broken oven, a late hotel order?
+- What is the sheet today: Excel, paper, memory? What is on it, and what is missing?
 
 ---
 
-## Фінальна рамка
+## Final frame
 
-- **Продукт:** система плану виробництва пекарні, не B2B-магазин.
-- **Перший клієнт:** ваша пекарня.
-- **Проблема:** переклад попиту на доставку в роботу по етапах і змінах.
-- **MVP:** spec + demand + planner + лист на стіл.
-- **Перевага:** знання процесу зсередини; правила bake, не checkout.
-- **Ризик:** зробити «суму замовлень» і назвати це production. Другий ризик — не прогнати систему на живій зміні.
-- **Стек:** Next.js, TS, Postgres, Drizzle, Auth.js, Inngest, Vercel+Neon.
-- **AI:** не в MVP.
-- **SaaS:** tenancy з дня 1; продаж іншим — після того, як ваша зміна вже йде з цього плану.
+- **Product:** a bakery production and purchasing planning system, not a B2B shop.
+- **First customer:** your bakery.
+- **Problem:** translating delivery demand into work by stage and shift, and then into ingredients that must be on hand in time.
+- **Order:** Orders → Recipes + Planner → Stock + Purchasing → Forecast.
+- **Risk:** building "sum of orders" and calling it production. The second risk is never running the system on a live shift.
+- **Stack:** Next.js, TS, Postgres, Drizzle, Auth.js, Inngest, Vercel + Neon.
+- **AI:** not first; code calculates the quantities.
+- **SaaS:** tenancy from day 1; selling to others only after your own shift already runs from this plan.

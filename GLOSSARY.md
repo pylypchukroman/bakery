@@ -1,0 +1,105 @@
+# Bakery Production
+
+Planning for a wholesale production bakery: turning customer demand for delivery dates into the work, ingredients and purchases needed to meet it.
+
+## Demand
+
+**Customer**:
+A wholesale business (café, hotel, shop) that receives deliveries of Products from the bakery.
+_Avoid_: Client, account, buyer
+
+**Order**:
+A Customer's request for quantities of Products on one Delivery Date, whatever channel it arrived through.
+_Avoid_: Purchase, booking
+
+**Order Source**:
+The channel an Order arrived through, such as an Ordermentum import, phone or WhatsApp.
+_Avoid_: Channel, origin
+
+**Standing Order**:
+A Customer's repeating weekly Order, kept in Ordermentum; the bakery sees only the Orders it generates.
+_Avoid_: Recurring order, subscription
+
+**Delivery Date**:
+The date on which Products leave the bakery for a Customer.
+_Avoid_: Order date, due date
+
+**Order Cutoff**:
+The moment after which the Orders for a Delivery Date are final.
+_Avoid_: Deadline, lock time
+
+**Forecast**:
+A predicted quantity of a Product for a Delivery Date, derived from past Orders.
+_Avoid_: Prediction, estimate
+
+**Forecast Override**:
+A quantity set by hand for one Product on one Delivery Date, with a reason, replacing the Forecast.
+_Avoid_: Manual forecast, adjustment
+
+**Exceptional Day**:
+A date whose Orders are left out of the history Forecasts learn from, such as a holiday or a closure.
+_Avoid_: Holiday, outlier
+
+**Demand**:
+The quantity of a Product the bakery plans to deliver on a Delivery Date: the larger of Orders and Forecast before the Order Cutoff, and Orders alone after it.
+_Avoid_: Requirement, need
+
+## Production
+
+**Product**:
+A baked good the bakery sells to Customers, such as a sourdough loaf or a croissant.
+_Avoid_: Item, SKU, good
+
+**Dough**:
+An intermediate the bakery mixes and then divides into Products, such as croissant dough or levain; a Dough may contain other Doughs.
+_Avoid_: Base, batter, pre-ferment (for the general concept)
+
+**Recipe**:
+The quantities of Stock Items and Doughs needed to make one unit of a Product or a Dough.
+_Avoid_: Formula, BOM
+
+**Production Buffer**:
+The extra units of a Product made beyond Demand to cover waste, retail and staff.
+_Avoid_: Overage, safety margin, Safety Stock
+
+**Production Plan**:
+The work the bakery must do on each work date and shift so that Products are ready for their Delivery Dates.
+_Avoid_: Bake list, production report
+
+## Purchasing and stock
+
+**Stock Item**:
+Anything the bakery buys and counts: an Ingredient or Packaging.
+_Avoid_: Material, supply, inventory item
+
+**Ingredient**:
+A Stock Item that goes into the food, such as flour, butter or yeast.
+_Avoid_: Raw material, input
+
+**Packaging**:
+A Stock Item that holds or labels a Product, such as a bag, box or label.
+_Avoid_: Consumables, disposables
+
+**Supplier**:
+A business the bakery buys Stock Items from.
+_Avoid_: Vendor, wholesaler
+
+**Stock on Hand**:
+The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by planned usage and deliveries since.
+_Avoid_: Inventory, balance
+
+**Stock Count**:
+A physical count of Stock Items on the shelves, which resets Stock on Hand.
+_Avoid_: Stocktake, audit
+
+**Safety Stock**:
+The minimum quantity of a Stock Item the bakery wants on its shelves at all times.
+_Avoid_: Par level, minimum stock, buffer
+
+**Purchase Order**:
+A record that the bakery has ordered Stock Items from a Supplier; receiving it adds the delivered quantities to Stock on Hand.
+_Avoid_: PO (in prose), supplier order
+
+**Purchase List**:
+What the bakery must order from each Supplier, and by when, so that Stock Items arrive before the Production Plan needs them.
+_Avoid_: Shopping list, reorder list

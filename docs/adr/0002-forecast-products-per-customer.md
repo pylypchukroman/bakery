@@ -1,0 +1,3 @@
+# Forecast Products per Customer; derive stock needs
+
+The Forecast predicts the quantity of each Product per Customer per Delivery Date (median of the same weekday over recent weeks, excluding Exceptional Days), summed per Product. Stock Item needs are then derived through the Production Plan and Recipes, never forecast directly. Forecasting per Customer reacts immediately when one Customer stops ordering, and forecasting Products rather than Ingredients keeps recipe changes, product mix and the Production Buffer correct. Before the Order Cutoff, Demand is the larger of Orders and Forecast, so the plan never falls below what has actually been ordered.
