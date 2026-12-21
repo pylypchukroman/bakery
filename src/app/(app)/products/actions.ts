@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createProduct, deactivateProduct, reactivateProduct, renameProduct } from "@/server/catalog";
+import { createProduct, deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
 import type { RequestContext } from "@/server/request-context";
@@ -35,4 +35,8 @@ export async function setProductActiveAction(_prev: ActionResult, form: FormData
   const id = String(form.get("id") ?? "");
   const active = form.get("active") === "true";
   return run((ctx) => (active ? reactivateProduct(ctx, id) : deactivateProduct(ctx, id)));
+}
+
+export async function removeProductAliasAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => removeProductAlias(ctx, String(form.get("aliasId") ?? "")));
 }

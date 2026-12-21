@@ -166,6 +166,52 @@ export const customer = pgTable(
   (t) => [uniqueIndex("customer_organization_name_key_uq").on(t.organizationId, t.nameKey)],
 );
 
+/**
+ * Catalog: another name for a Product, as written in Order Sheets, matched once
+ * and then used by every later import. `nameKey` (see catalog/names.ts) is
+ * unique per Organization and never equals another Product's name key.
+ */
+export const productAlias = pgTable(
+  "product_alias",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    productId: text("product_id")
+      .notNull()
+      .references(() => product.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("product_alias_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    index("product_alias_product_idx").on(t.productId),
+  ],
+);
+
+/** Catalog: another name for a Customer, as written in Order Sheets. Same rules as `productAlias`. */
+export const customerAlias = pgTable(
+  "customer_alias",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    customerId: text("customer_id")
+      .notNull()
+      .references(() => customer.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("customer_alias_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    index("customer_alias_customer_idx").on(t.customerId),
+  ],
+);
+
 /** How an Order arrived. */
 export const orderSource = pgEnum("order_source", ["ordermentum", "phone", "whatsapp", "email", "other"]);
 

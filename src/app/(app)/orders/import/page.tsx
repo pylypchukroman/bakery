@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { listCustomers, listProducts } from "@/server/catalog";
 import { listImports } from "@/server/orders";
 import { requirePageContext } from "@/server/page-context";
 import { ImportForm } from "./import-form";
@@ -6,7 +7,9 @@ import { ImportForm } from "./import-form";
 export default async function ImportPage() {
   const ctx = await requirePageContext();
   if (ctx.role === "baker") return <p>You don&apos;t have access to Orders.</p>;
-  const imports = await listImports(ctx);
+  const [imports, customers, products] = await Promise.all([listImports(ctx), listCustomers(ctx), listProducts(ctx)]);
+  const active = (records: { id: string; name: string; active: boolean }[]) =>
+    records.filter((r) => r.active).map(({ id, name }) => ({ id, name }));
 
   return (
     <>
@@ -15,7 +18,7 @@ export default async function ImportPage() {
         Upload an <code>.xlsx</code> Order Sheet (one row per Product on an Order, up to 5 MB). You&apos;ll see what
         it will do before anything is saved. <Link href="/orders">Back to Orders</Link>
       </p>
-      <ImportForm />
+      <ImportForm targets={{ customers: active(customers), products: active(products) }} />
 
       <h2>Import history</h2>
       {imports.length === 0 ? (

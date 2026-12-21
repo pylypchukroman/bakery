@@ -4,6 +4,7 @@ import { getDb } from "../db/client";
 import { NotFoundError, ValidationError } from "../errors";
 import { product } from "../db/schema";
 import { requireRole, type RequestContext } from "../request-context";
+import { claimNameFromAliases, type Queryable } from "./aliases";
 import { cleanName, isUniqueViolation, nameKey } from "./names";
 
 export type Product = { id: string; name: string; active: boolean };
@@ -35,11 +36,14 @@ export async function createProduct(ctx: RequestContext, input: { name: string }
   const name = validName(input.name);
   await assertNameFree(ctx, name);
   try {
-    const [row] = await getDb()
-      .insert(product)
-      .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name) })
-      .returning(columns);
-    return row;
+    return await getDb().transaction(async (tx) => {
+      await claimNameFromAliases(tx, ctx, "Product", name);
+      const [row] = await tx
+        .insert(product)
+        .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name) })
+        .returning(columns);
+      return row;
+    });
   } catch (error) {
     if (isUniqueViolation(error)) throw nameTaken(name);
     throw error;
@@ -60,7 +64,10 @@ export async function renameProduct(ctx: RequestContext, id: string, newName: st
   const name = validName(newName);
   await assertNameFree(ctx, name, id);
   try {
-    return await update(ctx, id, { name, nameKey: nameKey(name) });
+    return await getDb().transaction(async (tx) => {
+      await claimNameFromAliases(tx, ctx, "Product", name, id);
+      return update(ctx, id, { name, nameKey: nameKey(name) }, tx);
+    });
   } catch (error) {
     if (isUniqueViolation(error)) throw nameTaken(name);
     throw error;
@@ -83,8 +90,8 @@ function ownProduct(ctx: RequestContext, id: string) {
   return and(eq(product.id, id), eq(product.organizationId, ctx.organizationId));
 }
 
-async function update(ctx: RequestContext, id: string, values: Partial<typeof product.$inferInsert>) {
-  const [row] = await getDb()
+async function update(ctx: RequestContext, id: string, values: Partial<typeof product.$inferInsert>, db: Queryable = getDb()) {
+  const [row] = await db
     .update(product)
     .set({ ...values, updatedAt: new Date() })
     .where(ownProduct(ctx, id))

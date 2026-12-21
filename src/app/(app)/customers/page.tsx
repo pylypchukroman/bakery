@@ -1,6 +1,12 @@
+import { listCustomerAliases, type CustomerAlias } from "@/server/catalog/aliases";
 import { listCustomers, WEEKDAYS, type Weekday } from "@/server/catalog/customers";
 import { requirePageContext } from "@/server/page-context";
-import { createCustomerAction, setCustomerActiveAction, updateCustomerAction } from "./actions";
+import {
+  createCustomerAction,
+  removeCustomerAliasAction,
+  setCustomerActiveAction,
+  updateCustomerAction,
+} from "./actions";
 
 const LABELS: Record<Weekday, string> = {
   mon: "Mon",
@@ -25,11 +31,35 @@ function WeekdayBoxes({ checked = [] }: { checked?: readonly Weekday[] }) {
   );
 }
 
+/** Names from Order Sheets matched to a Customer. An org_admin can remove a wrong match. */
+function Aliases({ aliases, canRemove }: { aliases: CustomerAlias[]; canRemove: boolean }) {
+  if (aliases.length === 0) return null;
+  return (
+    <span style={{ display: "inline-flex", gap: "0.5rem", alignItems: "center" }}>
+      Also matched as:
+      {aliases.map((alias) =>
+        canRemove ? (
+          <form key={alias.id} action={removeCustomerAliasAction} style={{ display: "inline-flex", gap: "0.25rem" }}>
+            <input type="hidden" name="aliasId" value={alias.id} />
+            &quot;{alias.name}&quot;
+            <button type="submit" aria-label={`Remove the name "${alias.name}"`}>
+              Remove
+            </button>
+          </form>
+        ) : (
+          <span key={alias.id}>&quot;{alias.name}&quot;</span>
+        ),
+      )}
+    </span>
+  );
+}
+
 export default async function CustomersPage({ searchParams }: PageProps<"/customers">) {
   const ctx = await requirePageContext();
   if (ctx.role === "baker") return <p>You don&apos;t have access to Customers.</p>;
 
-  const customers = await listCustomers(ctx);
+  const [customers, aliases] = await Promise.all([listCustomers(ctx), listCustomerAliases(ctx)]);
+  const aliasesOf = Map.groupBy(aliases, (a) => a.customerId);
   const { error } = await searchParams;
   const canEdit = ctx.role === "org_admin";
 
@@ -62,11 +92,12 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
                 <input type="hidden" name="active" value={String(!c.active)} />
                 <button type="submit">{c.active ? "Deactivate" : "Reactivate"}</button>
               </form>
+              <Aliases aliases={aliasesOf.get(c.id) ?? []} canRemove />
             </li>
           ) : (
             <li key={c.id} style={{ opacity: c.active ? 1 : 0.6 }}>
               <strong>{c.name}</strong> {c.deliveryWeekdays.map((d) => LABELS[d]).join(", ") || "no usual days"}
-              {!c.active && " (inactive)"}
+              {!c.active && " (inactive)"} <Aliases aliases={aliasesOf.get(c.id) ?? []} canRemove={false} />
             </li>
           ),
         )}

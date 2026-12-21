@@ -9,7 +9,8 @@ import {
   renameCustomer,
   setCustomerDeliveryWeekdays,
 } from "@/server/catalog/customers";
-import { ValidationError } from "@/server/errors";
+import { removeCustomerAlias } from "@/server/catalog/aliases";
+import { NotFoundError, ValidationError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
 import type { RequestContext } from "@/server/request-context";
 
@@ -22,7 +23,7 @@ async function run(change: (ctx: RequestContext) => Promise<unknown>) {
   try {
     await change(ctx);
   } catch (e) {
-    if (!(e instanceof ValidationError)) throw e;
+    if (!(e instanceof ValidationError || e instanceof NotFoundError)) throw e;
     error = e.message;
   }
   revalidatePath("/customers");
@@ -47,4 +48,8 @@ export async function updateCustomerAction(form: FormData) {
 export async function setCustomerActiveAction(form: FormData) {
   const id = text(form, "id");
   await run((ctx) => (text(form, "active") === "true" ? reactivateCustomer(ctx, id) : deactivateCustomer(ctx, id)));
+}
+
+export async function removeCustomerAliasAction(form: FormData) {
+  await run((ctx) => removeCustomerAlias(ctx, text(form, "aliasId")));
 }

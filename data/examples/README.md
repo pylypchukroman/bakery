@@ -17,6 +17,7 @@ Fictional data for development and tests. No real customers. Real bakery data go
 - `orders-example-modified.xlsx`: `orders-example.xlsx` with one Order changed (Fernwood Café on 2026-12-01: first quantity raised by 5, last line removed). Re-importing it replaces exactly that Order.
 - `orders-example-layout.xlsx`: a small valid sheet laid out loosely: a "Read me" sheet before the `Orders` sheet, shuffled columns, headers in odd case and spacing, an extra column, blank rows, and both a date cell and `yyyy-mm-dd` text dates. 2 Orders, 3 lines for Fernwood Café.
 - `orders-example-errors.xlsx`: 12 rows. Each row's Notes column says what is wrong with it, or "Valid row". Use it to test import validation.
+- `orders-example-names.xlsx`: a small valid sheet (2 Orders, 4 lines) whose names differ from the catalog: Customer "Fernwood Cafe" (no accent) and Product "Sourdough" (twice, once as "sourdough "). It imports once they are matched to Fernwood Café and Sourdough Loaf.
 
 ## Format
 
@@ -27,14 +28,16 @@ One row is one Product on one Order. An Order is all rows with the same Customer
 | Column | Required | Rule |
 |---|---|---|
 | Delivery Date | yes | A real date: an Excel date cell, or text written `yyyy-mm-dd`. Stored as a calendar date with no time. |
-| Customer | yes | A known Customer. Case and leading and trailing spaces are ignored. Unknown names block the import. |
-| Product | yes | A known, active Product, compared the same way. Unknown names block the import. |
+| Customer | yes | A known Customer, or a name matched to one once. Case and leading and trailing spaces are ignored. |
+| Product | yes | A known, active Product, or a name matched to one once, compared the same way. |
 | Quantity | yes | A whole number greater than zero. |
 | Source | yes | `Ordermentum`, `Phone`, `WhatsApp`, `Email` or `Other` (any case); the same for every row of one Order. |
 | Order Ref | no | A reference from another system, such as an Ordermentum order number. At most one distinct value per Order. |
 | Notes | no | Free text, kept per line. |
 
 A Product may appear only once in an Order.
+
+The preview lists each unknown Customer and Product name once, with how many rows use it. Staff match each one once: a Product name to an existing Product, a Customer name to an existing Customer or as a new Customer. The match is remembered for the whole Organization and used by every later import. Unmatched names block the import; nothing is skipped silently.
 
 Files must be `.xlsx` and at most 5 MB.
 

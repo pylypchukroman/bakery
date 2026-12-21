@@ -4,6 +4,7 @@ import { getDb } from "../db/client";
 import { customer } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
+import { claimNameFromAliases, type Queryable } from "./aliases";
 import { cleanName, isUniqueViolation, nameKey } from "./names";
 
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -54,13 +55,27 @@ export async function createCustomer(
   input: { name: string; deliveryWeekdays?: readonly string[] },
 ): Promise<Customer> {
   requireRole(ctx, "org_admin");
-  const name = validName(input.name);
-  const deliveryWeekdays = validWeekdays(input.deliveryWeekdays ?? []);
+  return insertCustomer(ctx, validName(input.name), validWeekdays(input.deliveryWeekdays ?? []));
+}
+
+/**
+ * Confirms a name from an Order Sheet as a new Customer, named as in the sheet.
+ * Part of matching names during an import, so production may do it too.
+ */
+export async function confirmNewCustomer(ctx: RequestContext, input: { name: string }): Promise<Customer> {
+  requireRole(ctx, "org_admin", "production");
+  return insertCustomer(ctx, validName(input.name), []);
+}
+
+async function insertCustomer(ctx: RequestContext, name: string, deliveryWeekdays: Weekday[]): Promise<Customer> {
   const [row] = await refuseNameClash(name, () =>
-    getDb()
-      .insert(customer)
-      .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name), deliveryWeekdays })
-      .returning(columns),
+    getDb().transaction(async (tx) => {
+      await claimNameFromAliases(tx, ctx, "Customer", name);
+      return tx
+        .insert(customer)
+        .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name), deliveryWeekdays })
+        .returning(columns);
+    }),
   );
   return toCustomer(row);
 }
@@ -68,7 +83,12 @@ export async function createCustomer(
 export async function renameCustomer(ctx: RequestContext, customerId: string, newName: string): Promise<Customer> {
   requireRole(ctx, "org_admin");
   const name = validName(newName);
-  return refuseNameClash(name, () => update(ctx, customerId, { name, nameKey: nameKey(name) }));
+  return refuseNameClash(name, () =>
+    getDb().transaction(async (tx) => {
+      await claimNameFromAliases(tx, ctx, "Customer", name, customerId);
+      return update(ctx, customerId, { name, nameKey: nameKey(name) }, tx);
+    }),
+  );
 }
 
 /** Records the weekdays a Customer usually takes deliveries on. Order and repeats don't matter. */
@@ -96,8 +116,9 @@ async function update(
   ctx: RequestContext,
   customerId: string,
   changes: Partial<Pick<typeof customer.$inferInsert, "name" | "nameKey" | "deliveryWeekdays" | "active">>,
+  db: Queryable = getDb(),
 ): Promise<Customer> {
-  const [row] = await getDb()
+  const [row] = await db
     .update(customer)
     .set({ ...changes, updatedAt: new Date() })
     .where(and(eq(customer.id, customerId), eq(customer.organizationId, ctx.organizationId)))

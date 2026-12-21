@@ -2,7 +2,15 @@
 
 import { refresh } from "next/cache";
 import { domainErrorMessage } from "@/server/action-errors";
-import { importOrderSheet, previewOrderSheet, type ImportBatch, type OrderSheetPreview } from "@/server/orders";
+import {
+  confirmNewCustomer,
+  importOrderSheet,
+  matchCustomerName,
+  matchProductName,
+  previewOrderSheet,
+  type ImportBatch,
+  type OrderSheetPreview,
+} from "@/server/orders";
 import { requirePageContext } from "@/server/page-context";
 
 export type PreviewResult = { preview: OrderSheetPreview } | { error: string };
@@ -45,4 +53,25 @@ export async function importSheetAction(form: FormData): Promise<ImportResult> {
   }
   refresh();
   return { imported };
+}
+
+export type MatchResult = { ok: true } | { error: string };
+
+/** Matches an unknown Order Sheet name to an existing Product or Customer, or confirms it as a new Customer. */
+export async function matchNameAction(
+  input:
+    | { kind: "product"; name: string; productId: string }
+    | { kind: "customer"; name: string; customerId: string }
+    | { kind: "newCustomer"; name: string },
+): Promise<MatchResult> {
+  const ctx = await requirePageContext();
+  try {
+    if (input.kind === "product") await matchProductName(ctx, input);
+    else if (input.kind === "customer") await matchCustomerName(ctx, input);
+    else await confirmNewCustomer(ctx, input);
+  } catch (error) {
+    return failure(error);
+  }
+  refresh();
+  return { ok: true };
 }

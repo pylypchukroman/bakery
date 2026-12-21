@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { ImportBatch, OrderSheetPreview } from "@/server/orders";
 import { importSheetAction, previewSheetAction } from "./actions";
+import { UnknownNames, type MatchTargets } from "./unknown-names";
 
 /** Upload → preview → confirm. The chosen file is kept here so the confirm step sends the same bytes. */
-export function ImportForm() {
+export function ImportForm({ targets }: { targets: MatchTargets }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<OrderSheetPreview | null>(null);
   const [imported, setImported] = useState<ImportBatch | null>(null);
@@ -66,7 +67,12 @@ export function ImportForm() {
           {imported.unchanged} unchanged. <Link href="/orders">See Orders</Link>
         </p>
       )}
-      {preview && <PreviewView preview={preview} />}
+      {preview && (
+        <PreviewView
+          preview={preview}
+          unknownNames={<UnknownNames preview={preview} targets={targets} onMatched={() => send("preview")} />}
+        />
+      )}
       {preview?.canImport && (
         <button type="button" disabled={pending} onClick={() => send("import")}>
           Confirm import
@@ -76,7 +82,7 @@ export function ImportForm() {
   );
 }
 
-function PreviewView({ preview }: { preview: OrderSheetPreview }) {
+function PreviewView({ preview, unknownNames }: { preview: OrderSheetPreview; unknownNames: React.ReactNode }) {
   return (
     <div>
       <h2>Preview of {preview.fileName}</h2>
@@ -110,23 +116,7 @@ function PreviewView({ preview }: { preview: OrderSheetPreview }) {
           </ul>
         </div>
       )}
-      {(preview.unknownCustomers.length > 0 || preview.unknownProducts.length > 0) && (
-        <div role="alert">
-          <p>The import is blocked: these names don&apos;t match any Customer or Product.</p>
-          <ul>
-            {preview.unknownCustomers.map((n) => (
-              <li key={`c:${n.name}`}>
-                Customer &quot;{n.name}&quot; ({n.rowCount} rows)
-              </li>
-            ))}
-            {preview.unknownProducts.map((n) => (
-              <li key={`p:${n.name}`}>
-                Product &quot;{n.name}&quot; ({n.rowCount} rows)
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {unknownNames}
       {preview.rowErrors.length > 0 && (
         <div role="alert">
           <p>Rows with problems:</p>
