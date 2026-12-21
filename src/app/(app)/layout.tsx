@@ -1,5 +1,6 @@
 import { getOrganization } from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
+import Link from "next/link";
 import { signOutAction } from "../sign-in/actions";
 
 // Every page in this group needs a signed-in user with a Membership.
@@ -9,7 +10,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <>
       <header style={{ display: "flex", gap: "1rem", alignItems: "center", padding: "1rem" }}>
-        <strong>{organization.name}</strong>
+        <Link href="/">
+          <strong>{organization.name}</strong>
+        </Link>
+        {ctx.role === "org_admin" && <Link href="/settings">Settings</Link>}
         <span>{ctx.role}</span>
         <form action={signOutAction} style={{ marginLeft: "auto" }}>
           <button type="submit">Sign out</button>
