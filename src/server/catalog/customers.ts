@@ -4,7 +4,7 @@ import { getDb } from "../db/client";
 import { customer } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
-import { cleanName, nameKey } from "./names";
+import { cleanName, isUniqueViolation, nameKey } from "./names";
 
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
@@ -127,11 +127,4 @@ async function refuseNameClash<T>(name: string, write: () => Promise<T>): Promis
     if (isUniqueViolation(error)) throw new ValidationError(`There is already a Customer called "${name}".`);
     throw error;
   }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  for (let e: unknown = error; e instanceof Error; e = e.cause) {
-    if ((e as { code?: unknown }).code === "23505") return true;
-  }
-  return false;
 }

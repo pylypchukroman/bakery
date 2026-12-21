@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getOrganization } from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
 import { signOutAction } from "../sign-in/actions";
@@ -11,6 +12,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <header style={{ display: "flex", gap: "1rem", alignItems: "center", padding: "1rem" }}>
         <strong>{organization.name}</strong>
         <span>{ctx.role}</span>
+        <nav style={{ display: "flex", gap: "1rem" }}>
+          <Link href="/">Home</Link>
+          {ctx.role !== "baker" && <Link href="/products">Products</Link>}
+          {ctx.role !== "baker" && <Link href="/customers">Customers</Link>}
+        </nav>
         <form action={signOutAction} style={{ marginLeft: "auto" }}>
           <button type="submit">Sign out</button>
         </form>
