@@ -161,9 +161,17 @@ async function plan(
   const unknownCustomers = new Tally();
   const unknownProducts = new Tally();
 
-  // Group readable rows into Orders by Customer and Delivery Date.
-  type Group = { customer: { id: string; name: string }; deliveryDate: string; rows: (SheetRow & { productId: string })[] };
+  // Group rows into Orders by Customer and Delivery Date. Every row whose
+  // Customer is known takes part in the Order checks, even one with a row error
+  // or an unknown Product; only usable rows become Order Lines.
+  type Group = { customer: { id: string; name: string }; deliveryDate: string; rows: CheckedRow[]; lines: ValidOrder["lines"]; source: SheetRow["source"]; orderRef: string | null };
   const groups = new Map<string, Group>();
+  const groupFor = (buyer: { id: string; name: string }, deliveryDate: string) => {
+    const key = `${buyer.id}|${deliveryDate}`;
+    const group = groups.get(key) ?? { customer: { id: buyer.id, name: buyer.name }, deliveryDate, rows: [], lines: [], source: "other", orderRef: null };
+    groups.set(key, group);
+    return group;
+  };
   for (const row of sheet.rows) {
     const buyer = resolve.customer(row.customerName);
     const item = resolve.product(row.productName);
@@ -182,30 +190,42 @@ async function plan(
       rowErrors.push({ row: row.row, column: "Product", message: `${item.name} is inactive and can't be put on an Order.` });
       ok = false;
     }
+    if (!buyer) continue;
+    const group = groupFor(buyer, row.deliveryDate);
+    const hasRowError = !buyer.active || (item !== undefined && !item.active);
+    group.rows.push({ ...row, productKey: item ? item.id : `name:${nameKey(row.productName)}`, hasRowError });
     if (!ok) continue;
-    const key = `${buyer!.id}|${row.deliveryDate}`;
-    const group = groups.get(key) ?? { customer: { id: buyer!.id, name: buyer!.name }, deliveryDate: row.deliveryDate, rows: [] };
-    group.rows.push({ ...row, productId: item!.id });
-    groups.set(key, group);
+    if (!group.lines.length) {
+      group.source = row.source;
+      group.orderRef = row.orderRef;
+    }
+    group.orderRef ??= row.orderRef;
+    group.lines.push({ productId: item!.id, quantity: row.quantity, notes: row.notes });
+  }
+  for (const row of sheet.rejectedRows) {
+    const buyer = resolve.customer(row.customerName);
+    if (!buyer) continue;
+    const item = row.productName ? resolve.product(row.productName) : undefined;
+    groupFor(buyer, row.deliveryDate).rows.push({ ...row, productKey: item?.id ?? null, hasRowError: true });
   }
 
   const orderErrors: OrderError[] = [];
   const candidates: ValidOrder[] = [];
   for (const group of groups.values()) {
-    const errors = orderProblems(group.rows).map(({ message, rows }) => ({
+    const errors = orderProblems(group.rows.sort((a, b) => a.row - b.row)).map(({ message, rows }) => ({
       customer: group.customer.name,
       deliveryDate: group.deliveryDate,
       rows,
       message,
     }));
     orderErrors.push(...errors);
-    if (errors.length) continue;
+    if (errors.length || !group.lines.length) continue;
     candidates.push({
       customerId: group.customer.id,
       deliveryDate: group.deliveryDate,
-      source: group.rows[0].source,
-      orderRef: group.rows.find((r) => r.orderRef)?.orderRef ?? null,
-      lines: group.rows.map((r) => ({ productId: r.productId, quantity: r.quantity, notes: r.notes })),
+      source: group.source,
+      orderRef: group.orderRef,
+      lines: group.lines,
     });
   }
 
@@ -264,10 +284,31 @@ async function plan(
   return { preview, writes };
 }
 
-/** Rows of one Order that contradict each other. */
-function orderProblems(rows: (SheetRow & { productId: string })[]): { message: string; rows: number[] }[] {
+/**
+ * One row of an Order, as the Order checks see it. `productKey` is the Product's
+ * id, or its name key while the name is unknown; null when the row has no
+ * usable Product. `source` is null when the row's Source is invalid.
+ */
+type CheckedRow = {
+  row: number;
+  productName: string | null;
+  productKey: string | null;
+  source: SheetRow["source"] | null;
+  orderRef: string | null;
+  hasRowError: boolean;
+};
+
+/**
+ * Rows of one Order that contradict each other. Rows with a row error count
+ * towards the Source and Order Ref checks, but not the duplicate-Product check:
+ * the row error already says what to fix on that row.
+ */
+function orderProblems(rows: CheckedRow[]): { message: string; rows: number[] }[] {
   const problems: { message: string; rows: number[] }[] = [];
-  const byProduct = Map.groupBy(rows, (r) => r.productId);
+  const byProduct = Map.groupBy(
+    rows.filter((r) => !r.hasRowError && r.productKey !== null),
+    (r) => r.productKey,
+  );
   for (const same of byProduct.values()) {
     if (same.length > 1) {
       problems.push({
@@ -276,10 +317,11 @@ function orderProblems(rows: (SheetRow & { productId: string })[]): { message: s
       });
     }
   }
-  const sources = new Set(rows.map((r) => r.source));
+  const withSource = rows.filter((r) => r.source !== null);
+  const sources = new Set(withSource.map((r) => r.source!));
   if (sources.size > 1) {
     const labels = [...sources].map((s) => ORDER_SOURCE_LABELS[s]).join(", ");
-    problems.push({ message: `Rows have different Sources (${labels}); an Order has one Source.`, rows: rows.map((r) => r.row) });
+    problems.push({ message: `Rows have different Sources (${labels}); an Order has one Source.`, rows: withSource.map((r) => r.row) });
   }
   const refs = new Set(rows.flatMap((r) => (r.orderRef ? [r.orderRef] : [])));
   if (refs.size > 1) {

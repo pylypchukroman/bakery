@@ -17,6 +17,7 @@ Fictional data for development and tests. No real customers. Real bakery data go
 - `orders-example-modified.xlsx`: `orders-example.xlsx` with one Order changed (Fernwood Café on 2026-12-01: first quantity raised by 5, last line removed). Re-importing it replaces exactly that Order.
 - `orders-example-layout.xlsx`: a small valid sheet laid out loosely: a "Read me" sheet before the `Orders` sheet, shuffled columns, headers in odd case and spacing, an extra column, blank rows, and both a date cell and `yyyy-mm-dd` text dates. 2 Orders, 3 lines for Fernwood Café.
 - `orders-example-errors.xlsx`: 12 rows. Each row's Notes column says what is wrong with it, or "Valid row". Use it to test import validation.
+- `orders-example-no-quantity.xlsx`: two otherwise valid rows in a sheet with no `Quantity` column. It gives one file-level error.
 - `orders-example-names.xlsx`: a small valid sheet (2 Orders, 4 lines) whose names differ from the catalog: Customer "Fernwood Cafe" (no accent) and Product "Sourdough" (twice, once as "sourdough "). It imports once they are matched to Fernwood Café and Sourdough Loaf.
 
 ## Format
@@ -36,6 +37,8 @@ One row is one Product on one Order. An Order is all rows with the same Customer
 | Notes | no | Free text, kept per line. |
 
 A Product may appear only once in an Order.
+
+The preview reports every problem at once: file errors (such as a missing required column), row errors with the column and the Excel row number, and Order errors (the same Product twice, different Sources, different Order Refs). A row with a row error still counts towards its Order's Source and Order Ref checks, so fixing the rows doesn't reveal new errors. Any error blocks the whole import.
 
 The preview lists each unknown Customer and Product name once, with how many rows use it. Staff match each one once: a Product name to an existing Product, a Customer name to an existing Customer or as a new Customer. The match is remembered for the whole Organization and used by every later import. Unmatched names block the import; nothing is skipped silently.
 
