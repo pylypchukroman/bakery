@@ -207,6 +207,7 @@ One developer, SaaS later:
 - Auth.js or Better Auth
 - Inngest: recalculate the plan and Purchase List after an import / every evening
 - Vercel + Neon
+- Tailwind CSS v4 + shadcn/ui, always dark on screen, light print styles for bench sheets ([ADR-0003](adr/0003-styling-foundation.md))
 
 No NestJS, no client app, no maps, no OpenAI.
 
