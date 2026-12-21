@@ -26,7 +26,7 @@ npm run dev
 
 Sign in as `admin@wattle-street.test` (the bakery) or `admin@second-bakery.test` (an empty second Organization), with the `SEED_PASSWORD` from `.env.local`.
 
-An org admin manages staff and the timezone at `/settings`. There is no email service yet: inviting someone shows a link (`/invite/<token>`, valid 7 days) for the admin to send them; opening it lets them set a password (or confirm their existing one) and signs them in to that Organization.
+An org admin manages staff and the timezone at `/settings`. There is no email service yet: inviting someone shows a link (`/invite/<token>`, valid 7 days) for the admin to send them; opening it lets them set a password (or confirm their existing one) and signs them in to that Organization. Someone who belongs to several Organizations works, after signing in, in the one they joined most recently.
 
 After changing `src/server/db/schema.ts`, run `npm run db:generate` to write a migration into `drizzle/`.
 

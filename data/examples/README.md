@@ -28,7 +28,7 @@ One row is one Product on one Order. An Order is all rows with the same Customer
 
 | Column | Required | Rule |
 |---|---|---|
-| Delivery Date | yes | A real date: an Excel date cell, or text written `yyyy-mm-dd`. Stored as a calendar date with no time. |
+| Delivery Date | yes | A real date: an Excel date cell, or text written `yyyy-mm-dd`. Stored as a calendar date with no time: a date cell is read as the date it shows, with no timezone shift. |
 | Customer | yes | A known Customer, or a name matched to one once. Case and leading and trailing spaces are ignored. |
 | Product | yes | A known, active Product, or a name matched to one once, compared the same way. |
 | Quantity | yes | A whole number greater than zero. |
