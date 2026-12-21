@@ -18,7 +18,7 @@ The previous plan kept only spec + demand + planner in the MVP and postponed rec
 
 Now in scope:
 
-- **A database of all Orders**, with Ordermentum CSV import (both history and live demand).
+- **A database of all Orders**, imported from Order Sheets (Excel spreadsheets) for both history and live demand. Ordermentum CSV import comes later, once a real export is available.
 - **Recipes** on two levels: Dough → Product.
 - **Stock**: Stock Counts, Purchase Orders, and a Purchase List per Supplier.
 - **Forecast** of Product demand from past periods.
@@ -65,7 +65,7 @@ MVP roles (within one bakery):
 
 ```mermaid
 flowchart TD
-  csv[Ordermentum CSV] --> orders[Orders]
+  sheet[Order Sheet .xlsx] --> orders[Orders]
   manual[Phone / WhatsApp] --> orders
   orders --> forecast[Forecast]
   orders --> demand[Demand]
@@ -82,7 +82,7 @@ flowchart TD
   usage --> purchase
 ```
 
-1. **Orders** arrive from an Ordermentum CSV or are entered by staff; each has an Order Source.
+1. **Orders** arrive from an Order Sheet or are entered by staff; each has an Order Source.
 2. **Demand** per Product and Delivery Date: before the Order Cutoff, the larger of (Orders, Forecast); after it, Orders only.
 3. The **Production Plan** spreads Demand + Production Buffer across work dates and shifts according to each product's stages.
 4. **Recipes** turn the plan into Stock Item usage by date.
@@ -97,10 +97,13 @@ flowchart TD
 ### Orders and Demand
 
 - An **Order** is one Customer, one Delivery Date, with lines per Product.
-- **Order Source**: `ordermentum_import`, `phone`, `whatsapp`, `other`.
-- CSV import is a manual upload: a one-off load of the full history, then daily after the cutoff.
-- Re-importing updates an Order by its Ordermentum number instead of duplicating it.
-- An Ordermentum product name is matched to a Product once (`ProductAlias`). Unmatched names block the import; nothing is skipped silently.
+- **Order Source**: `ordermentum`, `phone`, `whatsapp`, `email`, `other`. All rows of one Order share a source.
+- **Order Sheet** import is a manual `.xlsx` upload: a one-off load of the full history, then daily after the cutoff.
+- Format: one row per Product on an Order; columns `Delivery Date`, `Customer`, `Product`, `Quantity`, `Source`, optional `Order Ref` and `Notes`. Spec and examples: [data/examples/](../data/examples/).
+- Re-importing replaces the lines of each Order (Customer + Delivery Date) the sheet contains, instead of duplicating them.
+- A product name from a sheet is matched to a Product once (`ProductAlias`). Unmatched names block the import; nothing is skipped silently.
+- Every invalid row is reported with its row number and reason; an import with errors saves nothing.
+- Ordermentum CSV import is a later, second importer into the same Orders.
 - **Order Cutoff**: one per bakery, relative to the Delivery Date (e.g. 14:00 the day before).
 - **Horizon** for Demand and the Purchase List: 7 days, adjustable in settings.
 
@@ -156,14 +159,14 @@ Hydration as a separate tool, and costing: not now.
 
 ## Build order
 
-1. **Orders**: database and Ordermentum CSV import, manual entry.
+1. **Orders**: database, Order Sheet import, manual entry.
 2. **Recipes + Production Plan**: Products, Doughs, stages; mix/shape/bake sheets from real Orders.
 3. **Stock and purchasing**: Stock Counts, Purchase Orders, Purchase List.
 4. **Forecast**: prediction, and Demand that includes the Forecast before the cutoff.
 
 Import comes first because every later step needs real Orders, and by step 4 the history is already loaded and checked.
 
-**Not in this plan:** café portal, price lists, payments, Xero, routes, driver, AI chat, order NLP, Standing Orders in the app, automatic sync with the Ordermentum API, sending Purchase Orders to suppliers.
+**Not in this plan:** café portal, price lists, payments, Xero, routes, driver, AI chat, order NLP, Standing Orders in the app, Ordermentum CSV import (later), automatic sync with the Ordermentum API, sending Purchase Orders to suppliers.
 
 **Later:** packing by customer, shorts/subs → delivery / POD → onboarding a second bakery (SaaS).
 
@@ -179,7 +182,7 @@ Every table has `organizationId`.
 - `Customer`
 - `Order` (customer, deliveryDate, source, externalNumber), `OrderLine`
 - `ImportBatch` (file, when, who, result)
-- `Product`, `ProductCategory`, `ProductAlias` (Ordermentum name → Product)
+- `Product`, `ProductCategory`, `ProductAlias` (name from a sheet → Product)
 - `ProductStage`
 - `Dough`
 - `RecipeLine` (owner: Product or Dough; component: Stock Item or Dough; quantity; consumption stage)
@@ -239,7 +242,7 @@ No `/shop`.
 
 ## Security
 
-The same SaaS rules: IDOR tests across two orgs, RBAC on the API, Zod validation. Ordermentum CSVs contain customer names: files are not public and samples are not committed. No AI creating a plan without rules.
+The same SaaS rules: IDOR tests across two orgs, RBAC on the API, Zod validation. Real Order Sheets contain customer names: uploaded files are not public, and real samples are not committed (`data/samples/` is git-ignored; `data/examples/` holds only fictional data). No AI creating a plan without rules.
 
 Typical mistakes we avoid: "SUM(qty) as bake list" and "SUM(recipe × orders) as shopping list" without stages and dates.
 
@@ -252,7 +255,7 @@ Typical mistakes we avoid: "SUM(qty) as bake list" and "SUM(recipe × orders) as
 - 8–15 real SKUs: name, delivery days, stages relative to delivery, batch / deck, buffer.
 - Doughs and Recipes for those SKUs.
 - 10–20 main Stock Items: Supplier, pack size, lead time, delivery days.
-- A sample Ordermentum CSV.
+- Your real orders moved into the Order Sheet format (start from `data/examples/orders-example.xlsx`).
 
 DoD: a SKU → stages → recipes table you accept as the truth of the shift.
 
@@ -264,9 +267,9 @@ DoD: the second org cannot see the first org's data.
 
 **Phase 2: Orders**
 
-Customers, Products, ProductAlias, CSV import, manual entry, full history.
+Customers, Products, ProductAlias, Order Sheet import, manual entry, full history.
 
-DoD: the full Ordermentum history is in the database; re-importing the same file duplicates nothing; every unmatched name is shown.
+DoD: the full order history is in the database; re-importing the same file duplicates nothing; every unmatched name is shown.
 
 **Phase 3: Recipes + Planner**
 
@@ -300,7 +303,7 @@ DoD: forecast error per Product is visible on past weeks; the 7-day plan never f
 2. Scaffold Next.js + Drizzle + auth + `organizationId`.
 3. Two-org isolation test.
 4. Customers, Products, ProductAlias.
-5. Ordermentum CSV parser + ImportBatch, tested against the sample.
+5. Order Sheet parser + ImportBatch, tested against `orders-example.xlsx` and `orders-example-errors.xlsx`.
 6. Idempotent import and manual Order entry.
 7. Stages, Doughs, RecipeLines.
 8. `generatePlan(orgId, from, to)`: tests on 2–3 SKUs.

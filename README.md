@@ -9,6 +9,7 @@ Not a B2B ordering portal: a tool that turns delivery demand into a shift plan (
 - [Product and architecture plan](docs/plan.md)
 - [Glossary](GLOSSARY.md)
 - [Architecture decision records](docs/adr/)
+- [Example Order Sheets](data/examples/)
 
 ## Status
 

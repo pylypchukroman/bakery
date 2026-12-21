@@ -13,8 +13,12 @@ A Customer's request for quantities of Products on one Delivery Date, whatever c
 _Avoid_: Purchase, booking
 
 **Order Source**:
-The channel an Order arrived through, such as an Ordermentum import, phone or WhatsApp.
+The channel an Order arrived through: Ordermentum, phone, WhatsApp, email or other.
 _Avoid_: Channel, origin
+
+**Order Sheet**:
+A spreadsheet in which the bakery keeps Orders, one row per Product on an Order.
+_Avoid_: Excel, order log, order file
 
 **Standing Order**:
 A Customer's repeating weekly Order, kept in Ordermentum; the bakery sees only the Orders it generates.
