@@ -112,3 +112,23 @@ export const organizationSettings = pgTable("organization_settings", {
   timezone: text("timezone").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * catalog: a baked good the bakery sells. `nameKey` is the name normalised by
+ * `nameKey()` in src/server/catalog/names.ts; uniqueness per Organization is on it.
+ */
+export const product = pgTable(
+  "product",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("product_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
