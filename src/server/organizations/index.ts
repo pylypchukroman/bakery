@@ -4,8 +4,11 @@ import { getDb } from "../db/client";
 import { member, organization, organizationSettings, user } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
+import { createUserWithPassword } from "./users";
 
 export { ROLES, type Role } from "./roles";
+export { createUserWithPassword, signInToOrganization } from "./users";
+export * from "./staff";
 
 export type Organization = { id: string; name: string; timezone: string };
 
@@ -84,23 +87,4 @@ export async function createOrganizationWithAdmin(input: NewOrganization) {
   if (!org) throw new Error(`Could not create Organization ${input.name}`);
   await getDb().insert(organizationSettings).values({ organizationId: org.id, timezone: input.timezone });
   return { organizationId: org.id, userId: user.id };
-}
-
-/**
- * Creates a User who can sign in with email and password, without any Membership.
- * For the seed and operator scripts only: there is no public sign-up.
- */
-export async function createUserWithPassword(input: { name: string; email: string; password: string }) {
-  const ctx = await getAuth().$context;
-  const user = await ctx.internalAdapter.createUser(
-    { name: input.name, email: input.email.toLowerCase(), emailVerified: true },
-    { method: "admin" },
-  );
-  await ctx.internalAdapter.linkAccount({
-    userId: user.id,
-    providerId: "credential",
-    accountId: user.id,
-    password: await ctx.password.hash(input.password),
-  });
-  return user;
 }

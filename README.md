@@ -26,6 +26,8 @@ npm run dev
 
 Sign in as `admin@wattle-street.test` (the bakery) or `admin@second-bakery.test` (an empty second Organization), with the `SEED_PASSWORD` from `.env.local`.
 
+An org admin manages staff and the timezone at `/settings`. There is no email service yet: inviting someone shows a link (`/invite/<token>`, valid 7 days) for the admin to send them; opening it lets them set a password (or confirm their existing one) and signs them in to that Organization.
+
 After changing `src/server/db/schema.ts`, run `npm run db:generate` to write a migration into `drizzle/`.
 
 ## Tests
@@ -45,4 +47,4 @@ Tests run against real Postgres. Each run migrates a throwaway template database
 
 ## Status
 
-Phase 1 in progress: sign-in and Organizations.
+Phase 1 in progress: sign-in, Organizations, staff and roles.
