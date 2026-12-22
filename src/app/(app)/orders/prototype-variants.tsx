@@ -1,6 +1,7 @@
 // PROTOTYPE: three structurally different layouts for /orders, switched by ?variant=.
 // Question: what should the Orders page look like? Read-only, no tests, throwaway.
 // Lives only on the prototype/orders-layout branch; the winner is rebuilt properly on main.
+// VERDICT (2026-12-22): D, "Inbox", chosen by the bakery owner. Rebuild it properly on main (see the implementation issue).
 
 import { FileUpIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
