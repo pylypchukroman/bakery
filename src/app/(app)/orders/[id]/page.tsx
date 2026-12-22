@@ -28,7 +28,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
   return (
     <>
       <p>
-        <Link href={`/orders?from=${order.deliveryDate}&to=${order.deliveryDate}`} className="inline-flex items-center gap-1">
+        <Link href={`/orders?from=${order.deliveryDate}&to=${order.deliveryDate}&order=${order.id}`} className="inline-flex items-center gap-1">
           <ArrowLeftIcon aria-hidden className="size-4" />
           Orders
         </Link>

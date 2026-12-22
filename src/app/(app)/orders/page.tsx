@@ -1,34 +1,59 @@
 import { FileUpIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { Field } from "@/components/field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listCustomers } from "@/server/catalog";
-import { ForbiddenError, ValidationError } from "@/server/errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/server/errors";
 import { getOrganization } from "@/server/organizations";
-import { listOrders, orderedTotals } from "@/server/orders";
+import { getOrder, listOrders, orderedTotals, type OrderDetail, type OrderedTotal } from "@/server/orders";
 import { requirePageContext } from "@/server/page-context";
-import { addDays, param, SOURCE_LABELS, todayIn } from "./dates";
+import { addDays, param, todayIn } from "./dates";
+import { selectedOrderId, type OrdersView } from "./inbox";
+import { CustomerFilter, DaySummary, OrderList, OrderPanel, RangeNav, RangeTotals } from "./inbox-view";
 
+const NO_ACCESS = <p>You don&apos;t have access to Orders.</p>;
+
+/**
+ * The Orders inbox: Orders in the range grouped by Delivery Date on the left,
+ * the selected Order (`?order=`) and everything due that day on the right.
+ * A view runs listOrders, listCustomers, at most one getOrder and one
+ * orderedTotals (the range's when the totals panel is open, else the day's).
+ */
 export default async function OrdersPage({ searchParams }: PageProps<"/orders">) {
   const ctx = await requirePageContext();
-  if (ctx.role === "baker") return <p>You don&apos;t have access to Orders.</p>;
+  if (ctx.role === "baker") return NO_ACCESS;
 
   const query = await searchParams;
-  const today = todayIn((await getOrganization(ctx)).timezone);
-  const from = param(query.from) ?? today;
-  const to = param(query.to) ?? addDays(from, 6);
-  const customerId = param(query.customerId);
+  const from = param(query.from) ?? todayIn((await getOrganization(ctx)).timezone);
+  const view: OrdersView = {
+    from,
+    to: param(query.to) ?? addDays(from, 6),
+    customerId: param(query.customerId),
+    order: param(query.order),
+    totals: param(query.totals) === "1",
+  };
 
-  let orders, totals;
+  let orders, customers, rangeRows: OrderedTotal[] | null;
+  let selected: OrderDetail | null = null;
+  let dayRows: OrderedTotal[] = [];
   try {
-    [orders, totals] = await Promise.all([
-      listOrders(ctx, { from, to, customerId }),
-      orderedTotals(ctx, { from, to }),
+    [orders, customers, rangeRows] = await Promise.all([
+      listOrders(ctx, { from: view.from, to: view.to, customerId: view.customerId }),
+      listCustomers(ctx),
+      view.totals ? orderedTotals(ctx, { from: view.from, to: view.to }) : null,
     ]);
+    const selectedId = selectedOrderId(orders, view.order);
+    if (selectedId) {
+      const date = orders.find((o) => o.id === selectedId)!.deliveryDate;
+      [selected, dayRows] = await Promise.all([
+        getOrder(ctx, selectedId).catch((error) => {
+          // Deleted since the list was read: show no Order rather than an error page.
+          if (error instanceof NotFoundError) return null;
+          throw error;
+        }),
+        rangeRows ?? orderedTotals(ctx, { from: date, to: date }),
+      ]);
+    }
   } catch (error) {
     if (error instanceof ValidationError)
       return (
@@ -36,21 +61,17 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
           {error.message}
         </StatusText>
       );
-    if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Orders.</p>;
+    if (error instanceof ForbiddenError) return NO_ACCESS;
     throw error;
   }
-  const customers = await listCustomers(ctx);
-
-  const dates = [...new Set(totals.map((t) => t.deliveryDate))];
-  const products = [...new Map(totals.map((t) => [t.productId, t.productName])).entries()].sort((a, b) =>
-    a[1].localeCompare(b[1]),
-  );
-  const quantity = new Map(totals.map((t) => [`${t.deliveryDate}|${t.productId}`, t.quantity]));
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1>Orders</h1>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <h1>Orders</h1>
+          <RangeNav view={view} />
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild>
             <Link href="/orders/new">
@@ -61,105 +82,30 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
           <Button asChild variant="outline">
             <Link href="/orders/import">
               <FileUpIcon aria-hidden />
-              Import an Order Sheet
+              Import
             </Link>
           </Button>
         </div>
       </div>
 
-      <form className="flex flex-wrap items-end gap-3">
-        <Field label="From">
-          <Input type="date" name="from" defaultValue={from} required className="w-auto" />
-        </Field>
-        <Field label="To">
-          <Input type="date" name="to" defaultValue={to} required className="w-auto" />
-        </Field>
-        <Field label="Customer">
-          <NativeSelect name="customerId" defaultValue={customerId ?? ""}>
-            <NativeSelectOption value="">All Customers</NativeSelectOption>
-            {customers.map((c) => (
-              <NativeSelectOption key={c.id} value={c.id}>
-                {c.name}
-                {!c.active && " (inactive)"}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Button type="submit" variant="secondary">
-          Show
-        </Button>
-      </form>
+      <CustomerFilter view={view} customers={customers} />
+      {rangeRows && <RangeTotals view={view} totals={rangeRows} />}
 
-      <section className="space-y-2">
-        <h2>Ordered totals</h2>
-        <p className="text-muted-foreground">Quantity per Product per Delivery Date, across all Customers and Sources.</p>
-        {totals.length === 0 ? (
-          <p className="text-muted-foreground">No Orders in this range.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Product</TableHead>
-                {dates.map((d) => (
-                  <TableHead key={d} className="text-right tabular-nums">
-                    {d}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {products.map(([id, name]) => (
-                <TableRow key={id}>
-                  <TableCell>{name}</TableCell>
-                  {dates.map((d) => (
-                    <TableCell key={d} className="text-right text-quantity tabular-nums">
-                      {quantity.get(`${d}|${id}`) ?? ""}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </section>
-
-      <section className="space-y-2">
-        <h2>Orders</h2>
-        {orders.length === 0 ? (
-          <p className="text-muted-foreground">No Orders in this range.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Delivery Date</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Source</TableHead>
-                <TableHead>Order Ref</TableHead>
-                <TableHead className="text-right">Lines</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead>Last changed</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {orders.map((o) => (
-                <TableRow key={o.id}>
-                  <TableCell className="tabular-nums">
-                    <Link href={`/orders/${o.id}`}>{o.deliveryDate}</Link>
-                  </TableCell>
-                  <TableCell>{o.customer.name}</TableCell>
-                  <TableCell>{SOURCE_LABELS[o.source]}</TableCell>
-                  <TableCell>{o.orderRef}</TableCell>
-                  <TableCell className="text-right text-quantity tabular-nums">{o.lineCount}</TableCell>
-                  <TableCell className="text-right text-quantity tabular-nums">{o.totalQuantity}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {o.lastChangedVia === "manual" ? "by hand" : "by import"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </section>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(16rem,22rem)_1fr]">
+        <OrderList view={view} orders={orders} selectedId={selected?.id ?? null} />
+        <div className="order-first space-y-4 lg:order-none">
+          <OrderPanel order={selected} anyOrders={orders.length > 0} />
+          {selected && (
+            <DaySummary
+              deliveryDate={selected.deliveryDate}
+              totals={dayRows}
+              orderCount={
+                view.customerId ? null : orders.filter((o) => o.deliveryDate === selected.deliveryDate).length
+              }
+            />
+          )}
+        </div>
+      </div>
     </>
   );
 }
