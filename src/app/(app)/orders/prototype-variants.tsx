@@ -101,7 +101,7 @@ export function VariantB({ data }: { data: VariantData }) {
         </div>
         <Actions />
       </div>
-      <div className="grid auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-16">
+      <div className="grid auto-cols-[minmax(10.5rem,1fr)] grid-flow-col gap-2 overflow-x-auto pb-16">
         {days.map((day) => {
           const dayOrders = data.orders.filter((o) => o.deliveryDate === day);
           const byProduct = new Map<string, number>();
@@ -122,12 +122,12 @@ export function VariantB({ data }: { data: VariantData }) {
                     {dayOrders.map((o) => (
                       <li key={o.id}>
                         <details className="group px-3 py-2">
-                          <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
-                            <span className="truncate">{o.customer.name}</span>
-                            <span className="flex items-center gap-2">
-                              <Badge variant="outline">{SOURCE_LABELS[o.source]}</Badge>
-                              <span className="text-quantity tabular-nums">{sum([o])}</span>
+                          <summary className="flex cursor-pointer list-none items-start justify-between gap-2">
+                            <span className="min-w-0">
+                              <span className="block leading-tight">{o.customer.name}</span>
+                              <span className="text-xs text-muted-foreground">{SOURCE_LABELS[o.source]}</span>
                             </span>
+                            <span className="text-quantity tabular-nums">{sum([o])}</span>
                           </summary>
                           <ul className="mt-2 space-y-0.5 text-sm text-muted-foreground">
                             {o.lines.map((l) => (
