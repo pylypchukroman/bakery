@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { ImportBatch, OrderSheetPreview } from "@/server/orders";
+import { StatusPanel, StatusText } from "@/components/status";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { importSheetAction, previewSheetAction } from "./actions";
 import { PreviewErrors } from "./preview-errors";
 import { UnknownNames, type MatchTargets } from "./unknown-names";
@@ -37,18 +40,20 @@ export function ImportForm({ targets }: { targets: MatchTargets }) {
   };
 
   return (
-    <section>
+    <section className="space-y-4">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           send("preview");
         }}
-        style={{ display: "flex", gap: "1rem", alignItems: "center" }}
+        className="flex flex-wrap items-center gap-3"
       >
-        <input
+        <Input
           type="file"
           name="file"
+          aria-label="Order Sheet"
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          className="w-auto max-w-full"
           onChange={(e) => {
             setFile(e.target.files?.[0] ?? null);
             setPreview(null);
@@ -56,17 +61,21 @@ export function ImportForm({ targets }: { targets: MatchTargets }) {
             setError(null);
           }}
         />
-        <button type="submit" disabled={!file || pending}>
+        <Button type="submit" variant="secondary" disabled={!file || pending}>
           Preview
-        </button>
+        </Button>
       </form>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusText tone="error" role="alert">
+          {error}
+        </StatusText>
+      )}
       {imported && (
-        <p role="status">
+        <StatusText tone="success" role="status">
           Imported {imported.fileName}: {imported.created} created, {imported.replaced} replaced,{" "}
           {imported.unchanged} unchanged. <Link href="/orders">See Orders</Link>
-        </p>
+        </StatusText>
       )}
       {preview && (
         <PreviewView
@@ -75,9 +84,9 @@ export function ImportForm({ targets }: { targets: MatchTargets }) {
         />
       )}
       {preview?.canImport && (
-        <button type="button" disabled={pending} onClick={() => send("import")}>
+        <Button type="button" disabled={pending} onClick={() => send("import")}>
           Confirm import
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -85,7 +94,7 @@ export function ImportForm({ targets }: { targets: MatchTargets }) {
 
 function PreviewView({ preview, unknownNames }: { preview: OrderSheetPreview; unknownNames: React.ReactNode }) {
   return (
-    <div>
+    <div className="max-w-3xl space-y-3">
       <h2>Preview of {preview.fileName}</h2>
       <PreviewErrors {...preview} />
       {preview.fileErrors.length === 0 && (
@@ -100,9 +109,12 @@ function PreviewView({ preview, unknownNames }: { preview: OrderSheetPreview; un
         </p>
       )}
       {preview.handEditedReplaced.length > 0 && (
-        <div role="alert">
-          <p>These Orders were changed by hand and will be replaced by the sheet:</p>
-          <ul>
+        <StatusPanel
+          tone="warning"
+          role="alert"
+          title="Warning: these Orders were changed by hand and will be replaced by the sheet"
+        >
+          <ul className="list-disc pl-6">
             {preview.handEditedReplaced.map((o) => (
               <li key={o.orderId}>
                 <Link href={`/orders/${o.orderId}`}>
@@ -111,7 +123,7 @@ function PreviewView({ preview, unknownNames }: { preview: OrderSheetPreview; un
               </li>
             ))}
           </ul>
-        </div>
+        </StatusPanel>
       )}
       {unknownNames}
     </div>

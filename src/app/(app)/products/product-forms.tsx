@@ -1,22 +1,37 @@
 "use client";
 
 import { useActionState } from "react";
+import { StatusText } from "@/components/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { TableCell, TableRow } from "@/components/ui/table";
 import type { Product, ProductAlias } from "@/server/catalog";
 import { createProductAction, removeProductAliasAction, renameProductAction, setProductActiveAction } from "./actions";
 
 export function CreateProductForm() {
   const [error, action, pending] = useActionState(createProductAction, null);
   return (
-    <form action={action} style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-      <label>
-        New Product <input name="name" required />
-      </label>
-      <button type="submit" disabled={pending}>
+    <form action={action} className="flex flex-wrap items-center gap-2">
+      <Label>
+        New Product <Input name="name" required className="w-56" />
+      </Label>
+      <Button type="submit" disabled={pending}>
         Add
-      </button>
-      {error && <span role="alert">{error}</span>}
+      </Button>
+      {error && (
+        <StatusText tone="error" role="alert" inline>
+          {error}
+        </StatusText>
+      )}
     </form>
   );
+}
+
+/** Active or Inactive, as a word (not colour alone). */
+export function ActiveBadge({ active }: { active: boolean }) {
+  return <Badge variant={active ? "secondary" : "outline"}>{active ? "Active" : "Inactive"}</Badge>;
 }
 
 export function ProductRow({ product, aliases }: { product: Product; aliases: ProductAlias[] }) {
@@ -24,31 +39,43 @@ export function ProductRow({ product, aliases }: { product: Product; aliases: Pr
   const [toggleError, toggle, toggling] = useActionState(setProductActiveAction, null);
   const error = renameError ?? toggleError;
   return (
-    <tr>
-      <td>
-        <form action={rename} style={{ display: "flex", gap: "0.5rem" }}>
+    <TableRow>
+      <TableCell>
+        <form action={rename} className="flex gap-2">
           <input type="hidden" name="id" value={product.id} />
-          <input name="name" defaultValue={product.name} aria-label={`Name of ${product.name}`} required />
-          <button type="submit" disabled={renaming}>
+          <Input
+            name="name"
+            defaultValue={product.name}
+            aria-label={`Name of ${product.name}`}
+            required
+            className="w-56"
+          />
+          <Button type="submit" variant="outline" disabled={renaming}>
             Rename
-          </button>
+          </Button>
         </form>
-        {error && <p role="alert">{error}</p>}
-      </td>
-      <td>{product.active ? "Active" : "Inactive"}</td>
-      <td>
+        {error && (
+          <StatusText tone="error" role="alert" className="mt-1">
+            {error}
+          </StatusText>
+        )}
+      </TableCell>
+      <TableCell>
+        <ActiveBadge active={product.active} />
+      </TableCell>
+      <TableCell>
         <AliasList aliases={aliases} canRemove />
-      </td>
-      <td>
+      </TableCell>
+      <TableCell>
         <form action={toggle}>
           <input type="hidden" name="id" value={product.id} />
           <input type="hidden" name="active" value={String(!product.active)} />
-          <button type="submit" disabled={toggling}>
+          <Button type="submit" variant="outline" disabled={toggling}>
             {product.active ? "Deactivate" : "Reactivate"}
-          </button>
+          </Button>
         </form>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -56,7 +83,7 @@ export function ProductRow({ product, aliases }: { product: Product; aliases: Pr
 export function AliasList({ aliases, canRemove }: { aliases: ProductAlias[]; canRemove: boolean }) {
   if (aliases.length === 0) return null;
   return (
-    <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+    <ul className="grid gap-1">
       {aliases.map((alias) => (
         <li key={alias.id}>{canRemove ? <RemoveAliasForm alias={alias} /> : alias.name}</li>
       ))}
@@ -67,13 +94,23 @@ export function AliasList({ aliases, canRemove }: { aliases: ProductAlias[]; can
 function RemoveAliasForm({ alias }: { alias: ProductAlias }) {
   const [error, action, pending] = useActionState(removeProductAliasAction, null);
   return (
-    <form action={action} style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+    <form action={action} className="flex items-center gap-2">
       <input type="hidden" name="aliasId" value={alias.id} />
       {alias.name}
-      <button type="submit" disabled={pending} aria-label={`Remove the name "${alias.name}"`}>
+      <Button
+        type="submit"
+        variant="ghost"
+        size="sm"
+        disabled={pending}
+        aria-label={`Remove the name "${alias.name}"`}
+      >
         Remove
-      </button>
-      {error && <span role="alert">{error}</span>}
+      </Button>
+      {error && (
+        <StatusText tone="error" role="alert" inline>
+          {error}
+        </StatusText>
+      )}
     </form>
   );
 }

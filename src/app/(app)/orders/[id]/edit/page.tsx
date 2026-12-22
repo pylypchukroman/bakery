@@ -1,3 +1,4 @@
+import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
@@ -25,7 +26,10 @@ export default async function EditOrderPage({ params }: PageProps<"/orders/[id]/
   return (
     <>
       <p>
-        <Link href={`/orders/${order.id}`}>← Back to the Order</Link>
+        <Link href={`/orders/${order.id}`} className="inline-flex items-center gap-1">
+          <ArrowLeftIcon aria-hidden className="size-4" />
+          Back to the Order
+        </Link>
       </p>
       <h1>Edit Order</h1>
       <OrderForm

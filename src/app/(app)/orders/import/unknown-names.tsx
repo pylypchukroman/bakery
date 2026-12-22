@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { StatusPanel, StatusText } from "@/components/status";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { OrderSheetPreview, UnknownName } from "@/server/orders";
 import { matchNameAction, type MatchResult } from "./actions";
 
@@ -23,12 +26,12 @@ export function UnknownNames({
 }) {
   if (preview.unknownCustomers.length === 0 && preview.unknownProducts.length === 0) return null;
   return (
-    <div role="alert">
+    <StatusPanel tone="warning" role="alert" title="Unknown names">
       <p>
         These names don&apos;t match any Customer or Product. Match each one once; the match is remembered for every
         later import. The import stays blocked until all are matched.
       </p>
-      <ul>
+      <ul className="divide-y divide-warning/30">
         {preview.unknownCustomers.map((n) => (
           <MatchRow key={`c:${n.name}`} kind="customer" unknown={n} targets={targets.customers} onMatched={onMatched} />
         ))}
@@ -36,7 +39,7 @@ export function UnknownNames({
           <MatchRow key={`p:${n.name}`} kind="product" unknown={n} targets={targets.products} onMatched={onMatched} />
         ))}
       </ul>
-    </div>
+    </StatusPanel>
   );
 }
 
@@ -72,38 +75,44 @@ function MatchRow({
     );
 
   return (
-    <li>
-      {label} &quot;{unknown.name}&quot; ({unknown.rowCount} {unknown.rowCount === 1 ? "row" : "rows"}){" "}
-      <select
+    <li className="flex flex-wrap items-center gap-2 py-2 text-foreground">
+      <span>
+        {label} &quot;{unknown.name}&quot; ({unknown.rowCount} {unknown.rowCount === 1 ? "row" : "rows"})
+      </span>
+      <NativeSelect
         value={targetId}
         onChange={(e) => setTargetId(e.target.value)}
         aria-label={`${label} for "${unknown.name}"`}
         disabled={pending}
       >
-        <option value="">Choose a {label}…</option>
+        <NativeSelectOption value="">Choose a {label}…</NativeSelectOption>
         {targets.map((t) => (
-          <option key={t.id} value={t.id}>
+          <NativeSelectOption key={t.id} value={t.id}>
             {t.name}
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>{" "}
-      <button type="button" disabled={!targetId || pending} onClick={match}>
+      </NativeSelect>
+      <Button type="button" variant="secondary" disabled={!targetId || pending} onClick={match}>
         Match
-      </button>
+      </Button>
       {kind === "customer" && (
         <>
-          {" "}
-          or{" "}
-          <button
+          <span className="text-muted-foreground">or</span>
+          <Button
             type="button"
+            variant="outline"
             disabled={pending}
             onClick={() => run(() => matchNameAction({ kind: "newCustomer", name: unknown.name }))}
           >
             Add as a new Customer
-          </button>
+          </Button>
         </>
       )}
-      {error && <span role="alert"> {error}</span>}
+      {error && (
+        <StatusText tone="error" role="alert" inline>
+          {error}
+        </StatusText>
+      )}
     </li>
   );
 }

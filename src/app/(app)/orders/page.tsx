@@ -1,4 +1,11 @@
+import { FileUpIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
+import { Field } from "@/components/field";
+import { StatusText } from "@/components/status";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listCustomers } from "@/server/catalog";
 import { ForbiddenError, ValidationError } from "@/server/errors";
 import { getOrganization } from "@/server/organizations";
@@ -23,7 +30,12 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
       orderedTotals(ctx, { from, to }),
     ]);
   } catch (error) {
-    if (error instanceof ValidationError) return <p role="alert">{error.message}</p>;
+    if (error instanceof ValidationError)
+      return (
+        <StatusText tone="error" role="alert">
+          {error.message}
+        </StatusText>
+      );
     if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Orders.</p>;
     throw error;
   }
@@ -37,95 +49,117 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
 
   return (
     <>
-      <h1>Orders</h1>
-      <p>
-        <Link href="/orders/new">New Order</Link> · <Link href="/orders/import">Import an Order Sheet</Link>
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1>Orders</h1>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <Link href="/orders/new">
+              <PlusIcon aria-hidden />
+              New Order
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/orders/import">
+              <FileUpIcon aria-hidden />
+              Import an Order Sheet
+            </Link>
+          </Button>
+        </div>
+      </div>
 
-      <form style={{ display: "flex", gap: "1rem", alignItems: "end", marginBottom: "1rem" }}>
-        <label>
-          From <input type="date" name="from" defaultValue={from} required />
-        </label>
-        <label>
-          To <input type="date" name="to" defaultValue={to} required />
-        </label>
-        <label>
-          Customer{" "}
-          <select name="customerId" defaultValue={customerId ?? ""}>
-            <option value="">All Customers</option>
+      <form className="flex flex-wrap items-end gap-3">
+        <Field label="From">
+          <Input type="date" name="from" defaultValue={from} required className="w-auto" />
+        </Field>
+        <Field label="To">
+          <Input type="date" name="to" defaultValue={to} required className="w-auto" />
+        </Field>
+        <Field label="Customer">
+          <NativeSelect name="customerId" defaultValue={customerId ?? ""}>
+            <NativeSelectOption value="">All Customers</NativeSelectOption>
             {customers.map((c) => (
-              <option key={c.id} value={c.id}>
+              <NativeSelectOption key={c.id} value={c.id}>
                 {c.name}
                 {!c.active && " (inactive)"}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <button type="submit">Show</button>
+          </NativeSelect>
+        </Field>
+        <Button type="submit" variant="secondary">
+          Show
+        </Button>
       </form>
 
-      <h2>Ordered totals</h2>
-      <p>Quantity per Product per Delivery Date, across all Customers and Sources.</p>
-      {totals.length === 0 ? (
-        <p>No Orders in this range.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Product</th>
-              {dates.map((d) => (
-                <th key={d}>{d}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {products.map(([id, name]) => (
-              <tr key={id}>
-                <td>{name}</td>
+      <section className="space-y-2">
+        <h2>Ordered totals</h2>
+        <p className="text-muted-foreground">Quantity per Product per Delivery Date, across all Customers and Sources.</p>
+        {totals.length === 0 ? (
+          <p className="text-muted-foreground">No Orders in this range.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Product</TableHead>
                 {dates.map((d) => (
-                  <td key={d} style={{ textAlign: "right" }}>
-                    {quantity.get(`${d}|${id}`) ?? ""}
-                  </td>
+                  <TableHead key={d} className="text-right tabular-nums">
+                    {d}
+                  </TableHead>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {products.map(([id, name]) => (
+                <TableRow key={id}>
+                  <TableCell>{name}</TableCell>
+                  {dates.map((d) => (
+                    <TableCell key={d} className="text-right text-quantity tabular-nums">
+                      {quantity.get(`${d}|${id}`) ?? ""}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
 
-      <h2>Orders</h2>
-      {orders.length === 0 ? (
-        <p>No Orders in this range.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Delivery Date</th>
-              <th>Customer</th>
-              <th>Source</th>
-              <th>Order Ref</th>
-              <th>Lines</th>
-              <th>Total</th>
-              <th>Last changed</th>
-            </tr>
-          </thead>
-          <tbody>
-            {orders.map((o) => (
-              <tr key={o.id}>
-                <td>
-                  <Link href={`/orders/${o.id}`}>{o.deliveryDate}</Link>
-                </td>
-                <td>{o.customer.name}</td>
-                <td>{SOURCE_LABELS[o.source]}</td>
-                <td>{o.orderRef}</td>
-                <td style={{ textAlign: "right" }}>{o.lineCount}</td>
-                <td style={{ textAlign: "right" }}>{o.totalQuantity}</td>
-                <td>{o.lastChangedVia === "manual" ? "by hand" : "by import"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <section className="space-y-2">
+        <h2>Orders</h2>
+        {orders.length === 0 ? (
+          <p className="text-muted-foreground">No Orders in this range.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Delivery Date</TableHead>
+                <TableHead>Customer</TableHead>
+                <TableHead>Source</TableHead>
+                <TableHead>Order Ref</TableHead>
+                <TableHead className="text-right">Lines</TableHead>
+                <TableHead className="text-right">Total</TableHead>
+                <TableHead>Last changed</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {orders.map((o) => (
+                <TableRow key={o.id}>
+                  <TableCell className="tabular-nums">
+                    <Link href={`/orders/${o.id}`}>{o.deliveryDate}</Link>
+                  </TableCell>
+                  <TableCell>{o.customer.name}</TableCell>
+                  <TableCell>{SOURCE_LABELS[o.source]}</TableCell>
+                  <TableCell>{o.orderRef}</TableCell>
+                  <TableCell className="text-right text-quantity tabular-nums">{o.lineCount}</TableCell>
+                  <TableCell className="text-right text-quantity tabular-nums">{o.totalQuantity}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {o.lastChangedVia === "manual" ? "by hand" : "by import"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
     </>
   );
 }

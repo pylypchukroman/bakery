@@ -1,3 +1,4 @@
+import { StatusPanel } from "@/components/status";
 import type { OrderSheetPreview } from "@/server/orders";
 
 type Props = Pick<OrderSheetPreview, "fileErrors" | "rowErrors" | "orderErrors">;
@@ -13,14 +14,20 @@ export function PreviewErrors({ fileErrors, rowErrors, orderErrors }: Props) {
   const orders = [...Map.groupBy(orderErrors, (e) => `${e.customer} on ${e.deliveryDate}`)];
 
   return (
-    <section role="alert" aria-labelledby="preview-errors">
-      <h3 id="preview-errors">
-        {total} {total === 1 ? "error" : "errors"}: nothing can be imported until every one is fixed
-      </h3>
+    <StatusPanel
+      tone="error"
+      role="alert"
+      titleId="preview-errors"
+      title={
+        <>
+          {total} {total === 1 ? "error" : "errors"}: nothing can be imported until every one is fixed
+        </>
+      }
+    >
       {fileErrors.length > 0 && (
         <>
           <h4>File</h4>
-          <ul>
+          <ul className="list-disc pl-6">
             {fileErrors.map((message) => (
               <li key={message}>{message}</li>
             ))}
@@ -30,11 +37,11 @@ export function PreviewErrors({ fileErrors, rowErrors, orderErrors }: Props) {
       {rows.length > 0 && (
         <>
           <h4>Rows ({rows.length})</h4>
-          <ul>
+          <ul className="grid gap-1 pl-1">
             {rows.map(([row, errors]) => (
               <li key={row}>
-                Row {row}
-                <ul>
+                <span className="font-medium">Row {row}</span>
+                <ul className="list-disc pl-6">
                   {errors.map((e, i) => (
                     <li key={i}>{e.message}</li>
                   ))}
@@ -47,11 +54,11 @@ export function PreviewErrors({ fileErrors, rowErrors, orderErrors }: Props) {
       {orders.length > 0 && (
         <>
           <h4>Orders ({orders.length})</h4>
-          <ul>
+          <ul className="grid gap-1 pl-1">
             {orders.map(([order, errors]) => (
               <li key={order}>
-                {order}
-                <ul>
+                <span className="font-medium">{order}</span>
+                <ul className="list-disc pl-6">
                   {errors.map((e, i) => (
                     <li key={i}>
                       {e.message} (rows {e.rows.join(", ")})
@@ -63,6 +70,6 @@ export function PreviewErrors({ fileErrors, rowErrors, orderErrors }: Props) {
           </ul>
         </>
       )}
-    </section>
+    </StatusPanel>
   );
 }

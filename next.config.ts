@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // The xlsx reader runs as plain Node code on the server, not bundled.
   serverExternalPackages: ["read-excel-file"],
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
+  // Tailwind CSS v4 through its Turbopack loader (ADR-0003).
+  turbopack: { rules: { "*.css": { loaders: ["@tailwindcss/turbopack"] } } },
 };
 
 export default nextConfig;
