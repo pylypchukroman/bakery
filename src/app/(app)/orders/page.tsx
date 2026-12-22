@@ -9,7 +9,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { listCustomers } from "@/server/catalog";
 import { ForbiddenError, ValidationError } from "@/server/errors";
 import { getOrganization } from "@/server/organizations";
-import { listOrders, orderedTotals } from "@/server/orders";
+import { getOrder, listOrders, orderedTotals } from "@/server/orders";
+import { PrototypeSwitcher } from "@/components/prototype-switcher";
+import { ORDER_VARIANTS, VariantB, VariantC, VariantD } from "./prototype-variants";
 import { requirePageContext } from "@/server/page-context";
 import { addDays, param, SOURCE_LABELS, todayIn } from "./dates";
 
@@ -47,8 +49,28 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
   );
   const quantity = new Map(totals.map((t) => [`${t.deliveryDate}|${t.productId}`, t.quantity]));
 
+  // PROTOTYPE: ?variant= switches between layouts (prototype/orders-layout branch only).
+  const variant = ORDER_VARIANTS.some((v) => v.key === param(query.variant)) ? param(query.variant)! : "A";
+  const switcher = <PrototypeSwitcher variants={ORDER_VARIANTS} current={variant} />;
+  if (variant !== "A") {
+    const details = await Promise.all(orders.map((o) => getOrder(ctx, o.id)));
+    const flatQuery = Object.fromEntries(
+      Object.entries(query).filter((e): e is [string, string] => typeof e[1] === "string"),
+    );
+    const data = { from, to, orders: details, query: flatQuery };
+    return (
+      <>
+        {variant === "B" && <VariantB data={data} />}
+        {variant === "C" && <VariantC data={data} />}
+        {variant === "D" && <VariantD data={data} />}
+        {switcher}
+      </>
+    );
+  }
+
   return (
     <>
+      {switcher}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1>Orders</h1>
         <div className="flex flex-wrap gap-2">
