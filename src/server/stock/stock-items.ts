@@ -6,11 +6,7 @@ import { stockItem } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
-
-export const STOCK_ITEM_KINDS = stockItem.kind.enumValues;
-export const STOCK_UNITS = stockItem.unit.enumValues;
-export type StockItemKind = (typeof STOCK_ITEM_KINDS)[number];
-export type StockUnit = (typeof STOCK_UNITS)[number];
+import { isStockItemKind, isStockUnit, type StockItemKind, type StockUnit } from "./values";
 
 export type StockItem = { id: string; name: string; kind: StockItemKind; unit: StockUnit; active: boolean };
 
@@ -119,15 +115,13 @@ function validName(raw: string): string {
 }
 
 function validKind(raw: string): StockItemKind {
-  const kind = STOCK_ITEM_KINDS.find((k) => k === raw);
-  if (!kind) throw new ValidationError("A Stock Item is an Ingredient or Packaging.");
-  return kind;
+  if (!isStockItemKind(raw)) throw new ValidationError("A Stock Item is an Ingredient or Packaging.");
+  return raw;
 }
 
 function validUnit(raw: string): StockUnit {
-  const unit = STOCK_UNITS.find((u) => u === raw);
-  if (!unit) throw new ValidationError("A Stock Item's unit is kg, l or each.");
-  return unit;
+  if (!isStockUnit(raw)) throw new ValidationError("A Stock Item's unit is kg, l or each.");
+  return raw;
 }
 
 function nameTaken(existingName: string): ValidationError {

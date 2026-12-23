@@ -12,6 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { STOCK_ITEM_KINDS, STOCK_UNITS } from "../stock/values";
 
 // Auth tables in the shape Better Auth (core + organization plugin) expects.
 // Better Auth owns writes to these; domain code reads them through the organizations module.
@@ -147,10 +148,10 @@ export const product = pgTable(
 );
 
 /** Stock: whether a Stock Item goes into the food or holds or labels a Product. */
-export const stockItemKind = pgEnum("stock_item_kind", ["ingredient", "packaging"]);
+export const stockItemKind = pgEnum("stock_item_kind", STOCK_ITEM_KINDS);
 
 /** Stock: the base unit every quantity of a Stock Item is kept in. Fixed once the Stock Item exists. */
-export const stockUnit = pgEnum("stock_unit", ["kg", "l", "each"]);
+export const stockUnit = pgEnum("stock_unit", STOCK_UNITS);
 
 /**
  * Stock: anything the bakery buys and counts. `nameKey` is the name normalised by

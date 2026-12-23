@@ -8,8 +8,8 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { StockItem } from "@/server/stock";
-import { ActiveBadge } from "../products/product-forms";
-import { KIND_LABEL, STOCK_ITEM_KINDS, STOCK_UNITS } from "./labels";
+import { ActiveBadge } from "@/components/active-badge";
+import { STOCK_ITEM_KIND_LABELS, STOCK_ITEM_KINDS, STOCK_UNITS } from "@/server/stock/values";
 import {
   createStockItemAction,
   renameStockItemAction,
@@ -22,7 +22,7 @@ function KindOptions() {
     <>
       {STOCK_ITEM_KINDS.map((kind) => (
         <NativeSelectOption key={kind} value={kind}>
-          {KIND_LABEL[kind]}
+          {STOCK_ITEM_KIND_LABELS[kind]}
         </NativeSelectOption>
       ))}
     </>

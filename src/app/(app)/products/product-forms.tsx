@@ -1,8 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
+import { ActiveBadge } from "@/components/active-badge";
 import { StatusText } from "@/components/status";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,11 +27,6 @@ export function CreateProductForm() {
       )}
     </form>
   );
-}
-
-/** Active or Inactive, as a word (not colour alone). */
-export function ActiveBadge({ active }: { active: boolean }) {
-  return <Badge variant={active ? "secondary" : "outline"}>{active ? "Active" : "Inactive"}</Badge>;
 }
 
 export function ProductRow({ product, aliases }: { product: Product; aliases: ProductAlias[] }) {

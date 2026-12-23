@@ -1,8 +1,7 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePageContext } from "@/server/page-context";
-import { listStockItems } from "@/server/stock";
-import { ActiveBadge } from "../products/product-forms";
-import { KIND_LABEL } from "./labels";
+import { ActiveBadge } from "@/components/active-badge";
+import { listStockItems, STOCK_ITEM_KIND_LABELS } from "@/server/stock";
 import { CreateStockItemForm, StockItemRow } from "./stock-forms";
 
 export default async function StockPage() {
@@ -38,7 +37,7 @@ export default async function StockPage() {
               ) : (
                 <TableRow key={item.id}>
                   <TableCell>{item.name}</TableCell>
-                  <TableCell>{KIND_LABEL[item.kind]}</TableCell>
+                  <TableCell>{STOCK_ITEM_KIND_LABELS[item.kind]}</TableCell>
                   <TableCell>{item.unit}</TableCell>
                   <TableCell>
                     <ActiveBadge active={item.active} />

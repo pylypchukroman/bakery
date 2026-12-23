@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ForbiddenError } from "../errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
 import {
@@ -20,6 +20,18 @@ async function bakery(): Promise<RequestContext> {
     admin: { name: "Alice", email: "alice@a.test", password: "password-a-123" },
   });
   return { ...a, role: "org_admin" };
+}
+
+async function twoBakeries() {
+  const ctxA = await bakery();
+  const b = await createOrganizationWithAdmin({
+    name: "Bakery B",
+    slug: "bakery-b",
+    timezone: "Australia/Perth",
+    admin: { name: "Bob", email: "bob@b.test", password: "password-b-123" },
+  });
+  const ctxB: RequestContext = { ...b, role: "org_admin" };
+  return { ctxA, ctxB };
 }
 
 describe("stock: Stock Item access by role", () => {
@@ -69,5 +81,57 @@ describe("stock: Stock Item access by role", () => {
       unit: "each",
       active: true,
     });
+  });
+});
+
+describe("stock: Stock Item names", () => {
+  it("refuses a second Stock Item whose name matches ignoring case and surrounding spaces, active or not", async () => {
+    const admin = await bakery();
+    const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
+
+    await expect(createStockItem(admin, { name: " butter ", kind: "ingredient", unit: "kg" })).rejects.toThrow(
+      new ValidationError('A Stock Item named "Butter" already exists.'),
+    );
+    await deactivateStockItem(admin, butter.id);
+    await expect(createStockItem(admin, { name: "BUTTER", kind: "ingredient", unit: "kg" })).rejects.toThrow(
+      ValidationError,
+    );
+    expect((await listStockItems(admin)).map((s) => s.name)).toEqual(["Butter"]);
+  });
+
+  it("refuses renaming to another Stock Item's name, but allows changing only the case of its own", async () => {
+    const admin = await bakery();
+    await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const butter = await createStockItem(admin, { name: "butter", kind: "ingredient", unit: "kg" });
+
+    await expect(renameStockItem(admin, butter.id, "FLOUR ")).rejects.toThrow(
+      new ValidationError('A Stock Item named "Flour" already exists.'),
+    );
+    expect(await renameStockItem(admin, butter.id, "Butter")).toMatchObject({ name: "Butter" });
+  });
+});
+
+describe("stock: Stock Item tenant isolation", () => {
+  it("Organization B can't list, read or change Organization A's Stock Items; A's ids read as not found", async () => {
+    const { ctxA, ctxB } = await twoBakeries();
+    const butter = await createStockItem(ctxA, { name: "Butter", kind: "ingredient", unit: "kg" });
+
+    expect(await listStockItems(ctxB)).toEqual([]);
+    await expect(getStockItem(ctxB, butter.id)).rejects.toThrow(NotFoundError);
+    await expect(renameStockItem(ctxB, butter.id, "Stolen")).rejects.toThrow(NotFoundError);
+    await expect(setStockItemKind(ctxB, butter.id, "packaging")).rejects.toThrow(NotFoundError);
+    await expect(deactivateStockItem(ctxB, butter.id)).rejects.toThrow(NotFoundError);
+    await expect(reactivateStockItem(ctxB, butter.id)).rejects.toThrow(NotFoundError);
+
+    expect(await getStockItem(ctxA, butter.id)).toMatchObject({ name: "Butter", kind: "ingredient", active: true });
+  });
+
+  it("the same name can be used by two Organizations", async () => {
+    const { ctxA, ctxB } = await twoBakeries();
+    await createStockItem(ctxA, { name: "Butter", kind: "ingredient", unit: "kg" });
+    await createStockItem(ctxB, { name: "butter", kind: "ingredient", unit: "kg" });
+
+    expect((await listStockItems(ctxA)).map((s) => s.name)).toEqual(["Butter"]);
+    expect((await listStockItems(ctxB)).map((s) => s.name)).toEqual(["butter"]);
   });
 });
