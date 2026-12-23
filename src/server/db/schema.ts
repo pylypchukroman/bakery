@@ -146,6 +146,34 @@ export const product = pgTable(
   (t) => [uniqueIndex("product_organization_name_key_uq").on(t.organizationId, t.nameKey)],
 );
 
+/** Stock: whether a Stock Item goes into the food or holds or labels a Product. */
+export const stockItemKind = pgEnum("stock_item_kind", ["ingredient", "packaging"]);
+
+/** Stock: the base unit every quantity of a Stock Item is kept in. Fixed once the Stock Item exists. */
+export const stockUnit = pgEnum("stock_unit", ["kg", "l", "each"]);
+
+/**
+ * Stock: anything the bakery buys and counts. `nameKey` is the name normalised by
+ * `nameKey()` in src/server/catalog/names.ts; uniqueness per Organization is on it.
+ */
+export const stockItem = pgTable(
+  "stock_item",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    kind: stockItemKind("kind").notNull(),
+    unit: stockUnit("unit").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
+
 /** Catalog: a wholesale business the bakery delivers to. */
 export const customer = pgTable(
   "customer",

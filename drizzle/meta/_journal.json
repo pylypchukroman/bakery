@@ -43,6 +43,13 @@
       "when": 1797893880107,
       "tag": "0005_aliases",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797986199275,
+      "tag": "0006_stock_items",
+      "breakpoints": true
     }
   ]
 }

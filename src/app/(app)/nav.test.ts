@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { isActive, navItemsFor } from "./nav";
 
 describe("header navigation", () => {
-  it("shows each role the same pages as before", () => {
+  it("shows each role its pages; every role sees Stock", () => {
     const labels = (role: Parameters<typeof navItemsFor>[0]) => navItemsFor(role).map((i) => i.label);
-    expect(labels("org_admin")).toEqual(["Home", "Products", "Customers", "Orders", "Settings"]);
-    expect(labels("production")).toEqual(["Home", "Products", "Customers", "Orders"]);
-    expect(labels("baker")).toEqual(["Home"]);
+    expect(labels("org_admin")).toEqual(["Home", "Products", "Customers", "Orders", "Stock", "Settings"]);
+    expect(labels("production")).toEqual(["Home", "Products", "Customers", "Orders", "Stock"]);
+    expect(labels("baker")).toEqual(["Home", "Stock"]);
   });
 
   it("highlights Home only on the home page", () => {
