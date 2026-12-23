@@ -93,7 +93,7 @@ A business the bakery buys Stock Items from.
 _Avoid_: Vendor, wholesaler
 
 **Stock on Hand**:
-The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by planned usage and deliveries since.
+The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by usage and deliveries since. Until the Production Plan exists, usage is Orders × Recipe on each Delivery Date (see ADR-0004); afterwards it is the Production Plan × Recipe.
 _Avoid_: Inventory, balance
 
 **Stock Count**:
