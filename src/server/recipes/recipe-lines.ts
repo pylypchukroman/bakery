@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
-import { getDb } from "../db/client";
 import { alias } from "drizzle-orm/pg-core";
+import { getDb, type Queryable, type Tx } from "../db/client";
 import { dough, recipeLine, stockItem } from "../db/schema";
 import { NotFoundError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import type { StockUnit } from "../stock/values";
+import { READ_ROLES } from "./access";
 import { parsePositiveDecimal, shiftDecimal, trimDecimal } from "./decimals";
 import {
+  COMPONENT_KIND_NAMES,
   COMPONENT_KINDS,
+  componentKey,
   type ComponentKind,
   type EntryUnit,
   type RecipeComponent,
@@ -17,11 +20,7 @@ import {
 } from "./values";
 
 // Recipe lines shared by both Recipe kinds: reading them in entry units, checking a
-// submitted set of lines, and replacing an owner's lines. The owner is a Dough here;
-// a Product owner (#18) uses the same functions with `productId`.
-
-type Db = ReturnType<typeof getDb>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+// submitted set of lines, and replacing an owner's lines. The owner is a Dough or a Product.
 
 /** Whose Recipe: exactly one of a Dough or a Product, as the table's check constraint demands. */
 export type RecipeOwner = { doughId: string } | { productId: string };
@@ -29,7 +28,13 @@ export type RecipeOwner = { doughId: string } | { productId: string };
 /** A checked line, ready to store: `quantity` is in the component's base unit. */
 export type StoredLine = { componentKind: ComponentKind; componentId: string; quantity: string };
 
-type Component = { kind: ComponentKind; id: string; name: string; entryUnit: EntryUnit; active: boolean };
+type Component = RecipeComponent & { active: boolean };
+
+/** The recipe_line column that points at each kind of component. */
+export const COMPONENT_COLUMNS = {
+  stock_item: recipeLine.componentStockItemId,
+  dough: recipeLine.componentDoughId,
+} satisfies Record<ComponentKind, unknown>;
 
 const ENTRY_UNITS: Record<StockUnit, EntryUnit> = { kg: "g", l: "ml", each: "each" };
 
@@ -53,7 +58,7 @@ export async function listRecipeComponents(
   ctx: RequestContext,
   options: { forDoughId?: string } = {},
 ): Promise<RecipeComponent[]> {
-  requireRole(ctx, "org_admin", "production");
+  requireRole(ctx, ...READ_ROLES);
   const db = getDb();
   const [stockRows, doughRows] = await Promise.all([
     db
@@ -84,7 +89,7 @@ function ownerFilter(owner: RecipeOwner) {
 }
 
 /** The owner's lines in the order they were entered, each in its entry unit. */
-export async function readLines(db: Db | Tx, owner: RecipeOwner): Promise<RecipeLine[]> {
+export async function readLines(db: Queryable, owner: RecipeOwner): Promise<RecipeLine[]> {
   const componentDough = alias(dough, "component_dough");
   const rows = await db
     .select({
@@ -101,15 +106,22 @@ export async function readLines(db: Db | Tx, owner: RecipeOwner): Promise<Recipe
     .where(ownerFilter(owner))
     .orderBy(asc(recipeLine.position));
   return rows.map((row) => {
-    const isDough = row.doughId !== null;
-    const entryUnit = isDough ? DOUGH_ENTRY_UNIT : ENTRY_UNITS[row.unit ?? "each"];
-    return {
-      componentKind: isDough ? "dough" : "stock_item",
-      componentId: (isDough ? row.doughId : row.stockItemId) ?? "",
-      name: (isDough ? row.doughName : row.stockItemName) ?? "",
-      entryUnit,
-      quantity: shiftDecimal(trimDecimal(row.quantity), -TO_BASE[entryUnit]),
-    };
+    const shown = (component: Omit<RecipeLine, "quantity">): RecipeLine => ({
+      ...component,
+      quantity: shiftDecimal(trimDecimal(row.quantity), -TO_BASE[component.entryUnit]),
+    });
+    if (row.doughId !== null && row.doughName !== null) {
+      return shown({ componentKind: "dough", componentId: row.doughId, name: row.doughName, entryUnit: DOUGH_ENTRY_UNIT });
+    }
+    if (row.stockItemId !== null && row.stockItemName !== null && row.unit !== null) {
+      return shown({
+        componentKind: "stock_item",
+        componentId: row.stockItemId,
+        name: row.stockItemName,
+        entryUnit: ENTRY_UNITS[row.unit],
+      });
+    }
+    throw new Error("A Recipe line joins to neither a Stock Item nor a Dough.");
   });
 }
 
@@ -121,7 +133,7 @@ export async function readLines(db: Db | Tx, owner: RecipeOwner): Promise<Recipe
  * guard), so editing one line never forces fixing another.
  */
 export async function checkLines(
-  db: Db | Tx,
+  db: Queryable,
   ctx: RequestContext,
   owner: RecipeOwner,
   inputs: RecipeLineInput[],
@@ -129,7 +141,7 @@ export async function checkLines(
   const problems: string[] = [];
   const lines: StoredLine[] = [];
   const components = await loadComponents(db, ctx, inputs);
-  const existing = new Set((await readLines(db, owner)).map((line) => `${line.componentKind}:${line.componentId}`));
+  const existing = new Set((await readLines(db, owner)).map(componentKey));
   const seen = new Set<string>();
   const reportedTwice = new Set<string>();
   for (const input of inputs) {
@@ -137,12 +149,12 @@ export async function checkLines(
       problems.push("A Recipe line uses a Stock Item or a Dough.");
       continue;
     }
-    const component = components.get(`${input.componentKind}:${input.componentId}`);
-    if (!component) throw new NotFoundError(input.componentKind === "dough" ? "Dough" : "Stock Item");
+    const component = components.get(componentKey(input));
+    if (!component) throw new NotFoundError(COMPONENT_KIND_NAMES[input.componentKind]);
     const entryUnit = component.entryUnit;
     const quantity = parsePositiveDecimal(input.quantity, ENTRY_PLACES[entryUnit], ENTRY_INTEGER_DIGITS);
     if (!quantity) problems.push(quantityProblem(component.name, entryUnit));
-    const key = `${component.kind}:${component.id}`;
+    const key = componentKey(component);
     if (!component.active && !existing.has(key)) {
       problems.push(`${component.name} is inactive and can't be added to a Recipe.`);
     }
@@ -151,7 +163,13 @@ export async function checkLines(
       reportedTwice.add(key);
     }
     seen.add(key);
-    if (quantity) lines.push({ componentKind: component.kind, componentId: component.id, quantity: shiftDecimal(quantity, TO_BASE[entryUnit]) });
+    if (quantity) {
+      lines.push({
+        componentKind: component.componentKind,
+        componentId: component.componentId,
+        quantity: shiftDecimal(quantity, TO_BASE[entryUnit]),
+      });
+    }
   }
   return { lines, problems };
 }
@@ -174,7 +192,7 @@ export async function replaceLines(tx: Tx, ctx: RequestContext, owner: RecipeOwn
 }
 
 /** The submitted components found in the caller's Organization, keyed "kind:id". */
-async function loadComponents(db: Db | Tx, ctx: RequestContext, inputs: RecipeLineInput[]): Promise<Map<string, Component>> {
+async function loadComponents(db: Queryable, ctx: RequestContext, inputs: RecipeLineInput[]): Promise<Map<string, Component>> {
   const idsOf = (kind: ComponentKind) => inputs.filter((i) => i.componentKind === kind).map((i) => i.componentId);
   const stockIds = idsOf("stock_item");
   const doughIds = idsOf("dough");
@@ -182,21 +200,21 @@ async function loadComponents(db: Db | Tx, ctx: RequestContext, inputs: RecipeLi
     stockIds.length === 0
       ? []
       : db
-          .select({ id: stockItem.id, name: stockItem.name, unit: stockItem.unit, active: stockItem.active })
+          .select({ componentId: stockItem.id, name: stockItem.name, unit: stockItem.unit, active: stockItem.active })
           .from(stockItem)
           .where(and(eq(stockItem.organizationId, ctx.organizationId), inArray(stockItem.id, stockIds))),
     doughIds.length === 0
       ? []
       : db
-          .select({ id: dough.id, name: dough.name, active: dough.active })
+          .select({ componentId: dough.id, name: dough.name, active: dough.active })
           .from(dough)
           .where(and(eq(dough.organizationId, ctx.organizationId), inArray(dough.id, doughIds))),
   ]);
   const components: Component[] = [
-    ...stockRows.map(({ unit, ...row }) => ({ kind: "stock_item" as const, entryUnit: ENTRY_UNITS[unit], ...row })),
-    ...doughRows.map((row) => ({ kind: "dough" as const, entryUnit: DOUGH_ENTRY_UNIT, ...row })),
+    ...stockRows.map(({ unit, ...row }) => ({ componentKind: "stock_item" as const, entryUnit: ENTRY_UNITS[unit], ...row })),
+    ...doughRows.map((row) => ({ componentKind: "dough" as const, entryUnit: DOUGH_ENTRY_UNIT, ...row })),
   ];
-  return new Map(components.map((c) => [`${c.kind}:${c.id}`, c]));
+  return new Map(components.map((c) => [componentKey(c), c]));
 }
 
 function quantityProblem(name: string, unit: EntryUnit): string {

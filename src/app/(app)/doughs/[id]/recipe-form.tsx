@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { Field } from "@/components/field";
 import { RecipeLinesField } from "@/components/recipe-lines-field";
-import { StatusText } from "@/components/status";
+import { ProblemList } from "@/components/problem-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { RecipeComponent, RecipeLine } from "@/server/recipes/values";
@@ -26,15 +26,7 @@ export function DoughRecipeForm({
   return (
     <form action={action} className="flex flex-col items-start gap-4">
       <input type="hidden" name="id" value={doughId} />
-      {problems && (
-        <div role="alert" className="flex flex-col gap-1">
-          {problems.map((problem) => (
-            <StatusText key={problem} tone="error">
-              {problem}
-            </StatusText>
-          ))}
-        </div>
-      )}
+      <ProblemList problems={problems} />
       <RecipeLinesField lines={lines} components={components} />
       <Field label="Batch yields (kg)">
         <Input name="yieldKg" defaultValue={yieldKg} required inputMode="decimal" className="w-28 tabular-nums" />

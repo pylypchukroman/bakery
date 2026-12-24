@@ -1,10 +1,10 @@
-import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { dough } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { trimDecimal } from "./decimals";
-import { parseYield, YIELD_PROBLEM } from "./doughs";
+import { READ_ROLES } from "./access";
+import { ownDough, parseYield, YIELD_PROBLEM } from "./doughs";
 import { cycleProblem } from "./cycles";
 import { lockRecipeGraph } from "./graph-lock";
 import { checkLines, readLines, replaceLines } from "./recipe-lines";
@@ -12,8 +12,6 @@ import type { RecipeLine, RecipeLineInput } from "./values";
 
 /** A Dough's Recipe: one batch as it's mixed, and the weight in kg that batch yields. No lines: "No Recipe yet". */
 export type DoughRecipe = { yieldKg: string; lines: RecipeLine[] };
-
-const READ_ROLES = ["org_admin", "production"] as const;
 
 export async function getDoughRecipe(ctx: RequestContext, doughId: string): Promise<DoughRecipe> {
   requireRole(ctx, ...READ_ROLES);
@@ -55,8 +53,4 @@ export async function saveDoughRecipe(
     await replaceLines(tx, ctx, { doughId }, lines);
   });
   return getDoughRecipe(ctx, doughId);
-}
-
-function ownDough(ctx: RequestContext, id: string) {
-  return and(eq(dough.id, id), eq(dough.organizationId, ctx.organizationId));
 }

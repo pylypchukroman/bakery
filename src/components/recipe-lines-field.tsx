@@ -5,11 +5,15 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
-import type { RecipeComponent, RecipeLine } from "@/server/recipes/values";
+import {
+  COMPONENT_KIND_NAMES,
+  COMPONENT_KINDS,
+  componentKey,
+  type RecipeComponent,
+  type RecipeLine,
+} from "@/server/recipes/values";
 
 type Row = { key: number; component: string; quantity: string };
-
-const valueOf = (c: { componentKind: string; componentId: string }) => `${c.componentKind}:${c.componentId}`;
 
 /**
  * The editable lines of a Recipe, inside a Recipe form: add, change and remove rows.
@@ -17,25 +21,25 @@ const valueOf = (c: { componentKind: string; componentId: string }) => `${c.comp
  */
 export function RecipeLinesField({ lines, components }: { lines: RecipeLine[]; components: RecipeComponent[] }) {
   const [rows, setRows] = useState<Row[]>(() =>
-    lines.map((line, key) => ({ key, component: valueOf(line), quantity: line.quantity })),
+    lines.map((line, key) => ({ key, component: componentKey(line), quantity: line.quantity })),
   );
   const [nextKey, setNextKey] = useState(lines.length);
 
   // Existing lines stay selectable even if their component is no longer offered (inactive).
   const options = [...components];
   for (const line of lines) {
-    if (!options.some((o) => valueOf(o) === valueOf(line))) options.push(line);
+    if (!options.some((o) => componentKey(o) === componentKey(line))) options.push(line);
   }
-  const groups = [
-    { label: "Stock Items", options: options.filter((o) => o.componentKind === "stock_item") },
-    { label: "Doughs", options: options.filter((o) => o.componentKind === "dough") },
-  ].filter((group) => group.options.length > 0);
-  const unitOf = (value: string) => options.find((o) => valueOf(o) === value)?.entryUnit ?? "";
+  const groups = COMPONENT_KINDS.map((kind) => ({
+    label: `${COMPONENT_KIND_NAMES[kind]}s`,
+    options: options.filter((o) => o.componentKind === kind),
+  })).filter((group) => group.options.length > 0);
+  const unitOf = (value: string) => options.find((o) => componentKey(o) === value)?.entryUnit ?? "";
 
   const change = (key: number, patch: Partial<Row>) =>
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const add = () => {
-    setRows((current) => [...current, { key: nextKey, component: options[0] ? valueOf(options[0]) : "", quantity: "" }]);
+    setRows((current) => [...current, { key: nextKey, component: options[0] ? componentKey(options[0]) : "", quantity: "" }]);
     setNextKey(nextKey + 1);
   };
 
@@ -56,7 +60,7 @@ export function RecipeLinesField({ lines, components }: { lines: RecipeLine[]; c
                 {groups.map((group) => (
                   <NativeSelectOptGroup key={group.label} label={group.label}>
                     {group.options.map((o) => (
-                      <NativeSelectOption key={valueOf(o)} value={valueOf(o)}>
+                      <NativeSelectOption key={componentKey(o)} value={componentKey(o)}>
                         {o.name}
                       </NativeSelectOption>
                     ))}

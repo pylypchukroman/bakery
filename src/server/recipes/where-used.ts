@@ -4,7 +4,9 @@ import { getDb, type Queryable, type Tx } from "../db/client";
 import { dough, product, recipeLine } from "../db/schema";
 import { ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
+import { READ_ROLES } from "./access";
 import { lockRecipeGraph } from "./graph-lock";
+import { COMPONENT_COLUMNS } from "./recipe-lines";
 import type { ComponentKind } from "./values";
 
 type Named = { id: string; name: string };
@@ -16,7 +18,7 @@ type ComponentRef = { componentKind: ComponentKind; componentId: string };
 
 /** Where a Stock Item or Dough is used. */
 export async function whereUsed(ctx: RequestContext, component: ComponentRef): Promise<RecipeUsers> {
-  requireRole(ctx, "org_admin", "production");
+  requireRole(ctx, ...READ_ROLES);
   return usersOf(getDb(), ctx, component);
 }
 
@@ -38,9 +40,7 @@ export async function assertNotInRecipes(tx: Tx, ctx: RequestContext, component:
 async function usersOf(db: Queryable, ctx: RequestContext, component: ComponentRef): Promise<RecipeUsers> {
   const uses = and(
     eq(recipeLine.organizationId, ctx.organizationId),
-    component.componentKind === "stock_item"
-      ? eq(recipeLine.componentStockItemId, component.componentId)
-      : eq(recipeLine.componentDoughId, component.componentId),
+    eq(COMPONENT_COLUMNS[component.componentKind], component.componentId),
   );
   const owner = alias(dough, "owner");
   const [doughs, products] = await Promise.all([

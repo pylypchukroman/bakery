@@ -4,6 +4,22 @@
 export const COMPONENT_KINDS = ["stock_item", "dough"] as const;
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 
+/** Each component kind's name, as messages and the Recipe form show it. */
+export const COMPONENT_KIND_NAMES: Record<ComponentKind, string> = { stock_item: "Stock Item", dough: "Dough" };
+
+/**
+ * The "kind:id" text that names one component: a Recipe form's `component` value, and
+ * the key for comparing lines. `parseComponentKey` reads it back; the kind is unchecked.
+ */
+export function componentKey(component: { componentKind: string; componentId: string }): string {
+  return `${component.componentKind}:${component.componentId}`;
+}
+
+export function parseComponentKey(key: string): { componentKind: string; componentId: string } {
+  const [componentKind = "", componentId = ""] = key.split(":");
+  return { componentKind, componentId };
+}
+
 /** The unit a line is typed and shown in: g for kg Stock Items and Doughs, ml for l, each for each. */
 export type EntryUnit = "g" | "ml" | "each";
 

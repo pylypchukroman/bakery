@@ -1,5 +1,5 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { RecipeLine } from "@/server/recipes/values";
+import { componentKey, type RecipeLine } from "@/server/recipes/values";
 
 /** A Recipe's lines as entered, read-only. No lines: "No Recipe yet". */
 export function RecipeTable({ lines }: { lines: RecipeLine[] }) {
@@ -14,7 +14,7 @@ export function RecipeTable({ lines }: { lines: RecipeLine[] }) {
       </TableHeader>
       <TableBody>
         {lines.map((line) => (
-          <TableRow key={`${line.componentKind}:${line.componentId}`}>
+          <TableRow key={componentKey(line)}>
             <TableCell>{line.name}</TableCell>
             <TableCell className="text-right tabular-nums">
               {line.quantity} {line.entryUnit}

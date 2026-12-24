@@ -6,13 +6,11 @@ import { dough } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { parsePositiveDecimal, trimDecimal } from "./decimals";
+import { READ_ROLES } from "./access";
 import { assertNotInRecipes } from "./where-used";
 
 /** A Dough: `yieldKg` is what one batch weighs, in kg, as exact decimal text ("2.4"). */
 export type Dough = { id: string; name: string; yieldKg: string; active: boolean };
-
-/** Roles that may see Doughs and Recipes. Changing them is org_admin only; bakers see none, as with Products. */
-const READ_ROLES = ["org_admin", "production"] as const;
 
 const columns = { id: dough.id, name: dough.name, yieldKg: dough.yieldKg, active: dough.active };
 

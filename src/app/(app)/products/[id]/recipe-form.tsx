@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { RecipeLinesField } from "@/components/recipe-lines-field";
-import { StatusText } from "@/components/status";
+import { ProblemList } from "@/components/problem-list";
 import { Button } from "@/components/ui/button";
 import type { RecipeComponent, RecipeLine } from "@/server/recipes/values";
 import { saveProductRecipeAction } from "../actions";
@@ -22,15 +22,7 @@ export function ProductRecipeForm({
   return (
     <form action={action} className="flex flex-col items-start gap-4">
       <input type="hidden" name="id" value={productId} />
-      {problems && (
-        <div role="alert" className="flex flex-col gap-1">
-          {problems.map((problem) => (
-            <StatusText key={problem} tone="error">
-              {problem}
-            </StatusText>
-          ))}
-        </div>
-      )}
+      <ProblemList problems={problems} />
       <RecipeLinesField lines={lines} components={components} />
       <Button type="submit" disabled={pending}>
         Save

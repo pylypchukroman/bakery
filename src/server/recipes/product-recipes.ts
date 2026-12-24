@@ -3,14 +3,13 @@ import { getDb } from "../db/client";
 import { product } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
+import { READ_ROLES } from "./access";
 import { lockRecipeGraph } from "./graph-lock";
 import { checkLines, readLines, replaceLines } from "./recipe-lines";
 import type { RecipeLine, RecipeLineInput } from "./values";
 
 /** A Product's Recipe: what goes into one unit. No yield. No lines: "No Recipe yet". */
 export type ProductRecipe = { lines: RecipeLine[] };
-
-const READ_ROLES = ["org_admin", "production"] as const;
 
 export async function getProductRecipe(ctx: RequestContext, productId: string): Promise<ProductRecipe> {
   requireRole(ctx, ...READ_ROLES);

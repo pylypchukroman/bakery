@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createProduct, deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
 import { domainErrorMessage, parseForm } from "@/server/actions";
-import { ValidationError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
 import { saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
+import { type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -52,31 +52,7 @@ export async function removeProductAliasAction(_prev: ActionResult, form: FormDa
   return run((ctx) => removeProductAlias(ctx, parseForm(alias, form).aliasId));
 }
 
-/** null on success, otherwise every problem to list above the Recipe form. */
-export type RecipeResult = string[] | null;
-
-const recipe = z.object({
-  id: z.string(),
-  component: z.array(z.string()),
-  quantity: z.array(z.string()),
-});
-
-/** Saves every line of a Product's Recipe. Each `component` is "kind:id", paired with `quantity` by position. */
+/** Saves every line of a Product's Recipe. */
 export async function saveProductRecipeAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
-  const ctx = await requirePageContext();
-  try {
-    const { id, component, quantity } = parseForm(recipe, form);
-    const lines = component.map((value, i) => {
-      const [componentKind = "", componentId = ""] = value.split(":");
-      return { componentKind, componentId, quantity: quantity[i] ?? "" };
-    });
-    await saveProductRecipe(ctx, id, { lines });
-  } catch (error) {
-    if (error instanceof ValidationError) return error.problems;
-    const message = domainErrorMessage(error);
-    if (message === undefined) throw error;
-    return [message];
-  }
-  revalidatePath("/products", "layout");
-  return null;
+  return saveRecipeForm(form, "/products", (ctx, id, lines) => saveProductRecipe(ctx, id, { lines }));
 }

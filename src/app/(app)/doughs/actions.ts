@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
-import { ValidationError } from "@/server/errors";
 import {
   createDough,
   deactivateDough,
@@ -14,6 +13,7 @@ import {
   setDoughYield,
 } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
+import { type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -61,32 +61,11 @@ export async function setDoughActiveAction(_prev: ActionResult, form: FormData):
   });
 }
 
-/** null on success, otherwise every problem to list above the Recipe form. */
-export type RecipeResult = string[] | null;
+const recipeYield = z.object({ yieldKg: z.string() });
 
-const recipe = z.object({
-  id: z.string(),
-  yieldKg: z.string(),
-  component: z.array(z.string()),
-  quantity: z.array(z.string()),
-});
-
-/** Saves the yield and every line of a Dough's Recipe. Each `component` is "kind:id", paired with `quantity` by position. */
+/** Saves the yield and every line of a Dough's Recipe. */
 export async function saveDoughRecipeAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
-  const ctx = await requirePageContext();
-  try {
-    const { id, yieldKg, component, quantity } = parseForm(recipe, form);
-    const lines = component.map((value, i) => {
-      const [componentKind = "", componentId = ""] = value.split(":");
-      return { componentKind, componentId, quantity: quantity[i] ?? "" };
-    });
-    await saveDoughRecipe(ctx, id, { yieldKg, lines });
-  } catch (error) {
-    if (error instanceof ValidationError) return error.problems;
-    const message = domainErrorMessage(error);
-    if (message === undefined) throw error;
-    return [message];
-  }
-  revalidatePath("/doughs", "layout");
-  return null;
+  return saveRecipeForm(form, "/doughs", (ctx, id, lines) =>
+    saveDoughRecipe(ctx, id, { yieldKg: parseForm(recipeYield, form).yieldKg, lines }),
+  );
 }
