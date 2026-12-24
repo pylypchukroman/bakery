@@ -6,7 +6,7 @@ import { Field } from "@/components/field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import type { RecipeComponent, RecipeLine } from "@/server/recipes/values";
 import { saveDoughRecipeAction } from "../actions";
 
@@ -37,6 +37,10 @@ export function DoughRecipeForm({
   for (const line of lines) {
     if (!options.some((o) => valueOf(o) === valueOf(line))) options.push(line);
   }
+  const groups = [
+    { label: "Stock Items", options: options.filter((o) => o.componentKind === "stock_item") },
+    { label: "Doughs", options: options.filter((o) => o.componentKind === "dough") },
+  ].filter((group) => group.options.length > 0);
   const unitOf = (value: string) => options.find((o) => valueOf(o) === value)?.entryUnit ?? "";
 
   const change = (key: number, patch: Partial<Row>) =>
@@ -67,13 +71,17 @@ export function DoughRecipeForm({
                 name="component"
                 value={row.component}
                 onChange={(e) => change(row.key, { component: e.target.value })}
-                aria-label={`Line ${index + 1}: Stock Item`}
+                aria-label={`Line ${index + 1}: Stock Item or Dough`}
                 className="w-56"
               >
-                {options.map((o) => (
-                  <NativeSelectOption key={valueOf(o)} value={valueOf(o)}>
-                    {o.name}
-                  </NativeSelectOption>
+                {groups.map((group) => (
+                  <NativeSelectOptGroup key={group.label} label={group.label}>
+                    {group.options.map((o) => (
+                      <NativeSelectOption key={valueOf(o)} value={valueOf(o)}>
+                        {o.name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelectOptGroup>
                 ))}
               </NativeSelect>
               <Input

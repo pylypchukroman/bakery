@@ -3,7 +3,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
 import { createStockItem, deactivateStockItem } from "../stock";
-import { createDough, getDoughRecipe, listRecipeComponents, saveDoughRecipe, whereUsed } from ".";
+import { createDough, deactivateDough, getDough, getDoughRecipe, listRecipeComponents, saveDoughRecipe, whereUsed } from ".";
 
 async function bakery(): Promise<RequestContext> {
   const a = await createOrganizationWithAdmin({
@@ -134,10 +134,10 @@ describe("recipes: Dough Recipes", () => {
 
 describe("recipes: components for a Recipe", () => {
   it("offers the active Stock Items by name, each with its entry unit", async () => {
-    const { admin, flour, butter, milk, eggs } = await croissantKitchen();
+    const { admin, flour, butter, milk, eggs, dough } = await croissantKitchen();
     await deactivateStockItem(admin, butter.id);
 
-    expect(await listRecipeComponents(admin)).toEqual([
+    expect(await listRecipeComponents(admin, { forDoughId: dough.id })).toEqual([
       { componentKind: "stock_item", componentId: eggs.id, name: "Eggs", entryUnit: "each" },
       { componentKind: "stock_item", componentId: flour.id, name: "Flour", entryUnit: "g" },
       { componentKind: "stock_item", componentId: milk.id, name: "Milk", entryUnit: "ml" },
@@ -195,5 +195,167 @@ describe("recipes: Dough Recipe tenant isolation", () => {
 
     expect(await getDoughRecipe(ctxA, dough.id)).toEqual(saved);
     expect((await getDoughRecipe(ctxB, levain.id)).lines).toEqual([]);
+  });
+});
+
+const doughLine = (id: string, quantity: string) => ({ componentKind: "dough" as const, componentId: id, quantity });
+
+/** Flour, and three Doughs with no Recipes: Levain, Sourdough and Starter. */
+async function sourdoughKitchen() {
+  const admin = await bakery();
+  const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+  const levain = await createDough(admin, { name: "Levain", yieldKg: "1" });
+  const sourdough = await createDough(admin, { name: "Sourdough", yieldKg: "2" });
+  const starter = await createDough(admin, { name: "Starter", yieldKg: "0.5" });
+  return { admin, flour, levain, sourdough, starter };
+}
+
+describe("recipes: nested Doughs", () => {
+  it("saves a Dough line in g next to Stock Item lines and reads it back exactly as entered", async () => {
+    const { admin, flour, levain, sourdough } = await sourdoughKitchen();
+
+    await saveDoughRecipe(admin, sourdough.id, {
+      yieldKg: "1.8",
+      lines: [stock(flour.id, "1000"), doughLine(levain.id, "300")],
+    });
+    await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500")] });
+
+    expect(await getDoughRecipe(admin, sourdough.id)).toEqual({
+      yieldKg: "1.8",
+      lines: [
+        { componentKind: "stock_item", componentId: flour.id, name: "Flour", entryUnit: "g", quantity: "1000" },
+        { componentKind: "dough", componentId: levain.id, name: "Levain", entryUnit: "g", quantity: "300" },
+      ],
+    });
+
+    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "1.8", lines: [doughLine(levain.id, "2.5")] });
+    expect((await getDoughRecipe(admin, sourdough.id)).lines.map((l) => `${l.name} ${l.quantity} ${l.entryUnit}`)).toEqual([
+      "Levain 2.5 g",
+    ]);
+  });
+
+  it("refuses a Dough in its own Recipe and keeps the Recipe it had", async () => {
+    const { admin, flour, levain } = await sourdoughKitchen();
+    const before = await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500")] });
+
+    expect(
+      await problemsOf(
+        saveDoughRecipe(admin, levain.id, { yieldKg: "1.2", lines: [stock(flour.id, "600"), doughLine(levain.id, "100")] }),
+      ),
+    ).toEqual(["Levain can't contain itself: Levain → Levain."]);
+    expect(await getDoughRecipe(admin, levain.id)).toEqual(before);
+  });
+
+  it("refuses levain → sourdough → levain and keeps the Recipe it had", async () => {
+    const { admin, flour, levain, sourdough } = await sourdoughKitchen();
+    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
+    const before = await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500")] });
+
+    expect(
+      await problemsOf(
+        saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500"), doughLine(sourdough.id, "50")] }),
+      ),
+    ).toEqual(["Levain can't contain itself: Levain → Sourdough → Levain."]);
+    expect(await getDoughRecipe(admin, levain.id)).toEqual(before);
+  });
+
+  it("refuses starter → levain → sourdough → starter and keeps the Recipe it had", async () => {
+    const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
+    await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [doughLine(starter.id, "100")] });
+    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
+    const before = await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "250")] });
+
+    expect(
+      await problemsOf(saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [doughLine(sourdough.id, "10")] })),
+    ).toEqual(["Starter can't contain itself: Starter → Sourdough → Levain → Starter."]);
+    expect(await getDoughRecipe(admin, starter.id)).toEqual(before);
+  });
+
+  it("allows the same Dough reached by two paths, which is not a cycle", async () => {
+    const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
+    await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "250")] });
+    await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [doughLine(starter.id, "100")] });
+
+    const saved = await saveDoughRecipe(admin, sourdough.id, {
+      yieldKg: "2",
+      lines: [doughLine(levain.id, "300"), doughLine(starter.id, "20")],
+    });
+    expect(saved.lines.map((l) => l.name)).toEqual(["Levain", "Starter"]);
+  });
+
+  it("refuses an inactive Dough and saves nothing", async () => {
+    const { admin, flour, levain, sourdough } = await sourdoughKitchen();
+    await deactivateDough(admin, levain.id);
+
+    expect(
+      await problemsOf(
+        saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [stock(flour.id, "1000"), doughLine(levain.id, "300")] }),
+      ),
+    ).toEqual(["Levain is inactive and can't be added to a Recipe."]);
+    expect((await getDoughRecipe(admin, sourdough.id)).lines).toEqual([]);
+  });
+
+  it("refuses to deactivate a Dough used in Dough Recipes, naming them, and allows it once the lines are removed", async () => {
+    const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
+    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
+    await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "100"), doughLine(levain.id, "50")] });
+
+    await expect(deactivateDough(admin, levain.id)).rejects.toThrow(
+      new ValidationError("Levain is used in the Recipes of Sourdough and Starter. Remove it from them before deactivating it."),
+    );
+    expect(await getDough(admin, levain.id)).toMatchObject({ active: true });
+
+    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [stock(flour.id, "1000")] });
+    await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "100")] });
+    expect(await deactivateDough(admin, levain.id)).toMatchObject({ active: false });
+  });
+
+  it("Organization B can't use A's Doughs in its own Recipes, and A's Recipes are untouched", async () => {
+    const { admin: ctxA, levain, sourdough } = await sourdoughKitchen();
+    const savedA = await saveDoughRecipe(ctxA, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
+    const b = await createOrganizationWithAdmin({
+      name: "Bakery B",
+      slug: "bakery-b",
+      timezone: "Australia/Perth",
+      admin: { name: "Bob", email: "bob@b.test", password: "password-b-123" },
+    });
+    const ctxB: RequestContext = { ...b, role: "org_admin" };
+    const rye = await createDough(ctxB, { name: "Rye", yieldKg: "1" });
+
+    await expect(saveDoughRecipe(ctxB, rye.id, { yieldKg: "1", lines: [doughLine(levain.id, "300")] })).rejects.toThrow(
+      NotFoundError,
+    );
+    await expect(saveDoughRecipe(ctxA, sourdough.id, { yieldKg: "2", lines: [doughLine(rye.id, "300")] })).rejects.toThrow(
+      NotFoundError,
+    );
+    expect((await listRecipeComponents(ctxB)).map((c) => c.name)).toEqual(["Rye"]);
+    expect(await whereUsed(ctxB, { componentKind: "dough", componentId: levain.id })).toEqual({ doughs: [], products: [] });
+
+    expect((await getDoughRecipe(ctxB, rye.id)).lines).toEqual([]);
+    expect(await getDoughRecipe(ctxA, sourdough.id)).toEqual(savedA);
+  });
+
+  it("offers active Stock Items and active Doughs by name, leaving out the Dough being edited", async () => {
+    const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
+    await deactivateDough(admin, starter.id);
+
+    expect(await listRecipeComponents(admin, { forDoughId: sourdough.id })).toEqual([
+      { componentKind: "stock_item", componentId: flour.id, name: "Flour", entryUnit: "g" },
+      { componentKind: "dough", componentId: levain.id, name: "Levain", entryUnit: "g" },
+    ]);
+    expect((await listRecipeComponents(admin)).map((c) => c.name)).toEqual(["Flour", "Levain", "Sourdough"]);
+  });
+
+  it("lists a loop together with the other problems in the same save", async () => {
+    const { admin, levain, sourdough } = await sourdoughKitchen();
+    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
+
+    expect(
+      await problemsOf(saveDoughRecipe(admin, levain.id, { yieldKg: "-1", lines: [doughLine(sourdough.id, "0.05")] })),
+    ).toEqual([
+      "A Dough's yield is a weight in kg greater than 0, with at most 3 decimals.",
+      "Sourdough: the quantity is a number of g greater than 0, with at most 1 decimal.",
+      "Levain can't contain itself: Levain → Sourdough → Levain.",
+    ]);
   });
 });

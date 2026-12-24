@@ -43,7 +43,7 @@ export default async function DoughPage({ params }: PageProps<"/doughs/[id]">) {
           doughId={dough.id}
           yieldKg={recipe.yieldKg}
           lines={recipe.lines}
-          components={await listRecipeComponents(ctx)}
+          components={await listRecipeComponents(ctx, { forDoughId: dough.id })}
         />
       ) : (
         <>
@@ -53,7 +53,7 @@ export default async function DoughPage({ params }: PageProps<"/doughs/[id]">) {
             <Table className="w-fit">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Stock Item</TableHead>
+                  <TableHead>Component</TableHead>
                   <TableHead className="text-right">Quantity</TableHead>
                 </TableRow>
               </TableHeader>

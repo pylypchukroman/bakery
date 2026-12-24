@@ -5,6 +5,7 @@ import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { trimDecimal } from "./decimals";
 import { parseYield, YIELD_PROBLEM } from "./doughs";
+import { cycleProblem, lockDoughGraph } from "./cycles";
 import { checkLines, readLines, replaceLines } from "./recipe-lines";
 import type { RecipeLine, RecipeLineInput } from "./values";
 
@@ -24,7 +25,8 @@ export async function getDoughRecipe(ctx: RequestContext, doughId: string): Prom
 /**
  * Replaces the Dough's yield and all its lines with these, in one transaction.
  * Lines are typed in their entry unit (g, ml or each). Any problem saves nothing,
- * and the ValidationError lists every problem found.
+ * and the ValidationError lists every problem found. A Recipe that would make the
+ * Dough contain itself, directly or through other Doughs, is refused.
  */
 export async function saveDoughRecipe(
   ctx: RequestContext,
@@ -36,12 +38,18 @@ export async function saveDoughRecipe(
   const [owner] = await db.select({ id: dough.id }).from(dough).where(ownDough(ctx, doughId));
   if (!owner) throw new NotFoundError("Dough");
 
-  const yieldKg = parseYield(input.yieldKg);
-  const { lines, problems } = await checkLines(db, ctx, { doughId }, input.lines);
-  if (!yieldKg) problems.unshift(YIELD_PROBLEM);
-  if (problems.length > 0 || !yieldKg) throw new ValidationError(problems);
-
   await db.transaction(async (tx) => {
+    // Checked under the lock, so the Dough graph the cycle check sees is the one saved into.
+    await lockDoughGraph(tx, ctx);
+    const yieldKg = parseYield(input.yieldKg);
+    const { lines, problems } = await checkLines(tx, ctx, { doughId }, input.lines);
+    if (!yieldKg) problems.unshift(YIELD_PROBLEM);
+    // Every submitted Dough line counts, even one with a bad quantity, so a loop is listed with the other problems.
+    const doughIds = input.lines.filter((line) => line.componentKind === "dough").map((line) => line.componentId);
+    const loop = await cycleProblem(tx, ctx, doughId, doughIds);
+    if (loop) problems.push(loop);
+    if (problems.length > 0 || !yieldKg) throw new ValidationError(problems);
+
     await tx.update(dough).set({ yieldKg, updatedAt: new Date() }).where(ownDough(ctx, doughId));
     await replaceLines(tx, ctx, { doughId }, lines);
   });

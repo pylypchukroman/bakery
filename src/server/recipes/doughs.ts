@@ -6,6 +6,7 @@ import { dough } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { parsePositiveDecimal, trimDecimal } from "./decimals";
+import { namesOfUsers, whereUsed } from "./where-used";
 
 /** A Dough: `yieldKg` is what one batch weighs, in kg, as exact decimal text ("2.4"). */
 export type Dough = { id: string; name: string; yieldKg: string; active: boolean };
@@ -68,8 +69,16 @@ export async function setDoughYield(ctx: RequestContext, id: string, yieldKg: st
   return update(ctx, id, { yieldKg: validYield(yieldKg) });
 }
 
+/** Refused while any Recipe uses the Dough; the message names the Doughs and Products that do. */
 export async function deactivateDough(ctx: RequestContext, id: string): Promise<Dough> {
   requireRole(ctx, "org_admin");
+  const current = await getDough(ctx, id);
+  const users = await whereUsed(ctx, { componentKind: "dough", componentId: id });
+  if (users.doughs.length + users.products.length > 0) {
+    throw new ValidationError(
+      `${current.name} is used in the Recipes of ${namesOfUsers(users)}. Remove it from them before deactivating it.`,
+    );
+  }
   return update(ctx, id, { active: false });
 }
 
