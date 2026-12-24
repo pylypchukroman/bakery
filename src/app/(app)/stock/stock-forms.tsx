@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, type ReactNode } from "react";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,7 +65,7 @@ export function CreateStockItemForm() {
   );
 }
 
-export function StockItemRow({ item }: { item: StockItem }) {
+export function StockItemRow({ item, lastCount }: { item: StockItem; lastCount: ReactNode }) {
   const [renameError, rename, renaming] = useActionState(renameStockItemAction, null);
   const [kindError, setKind, settingKind] = useActionState(setStockItemKindAction, null);
   const [toggleError, toggle, toggling] = useActionState(setStockItemActiveAction, null);
@@ -98,6 +98,7 @@ export function StockItemRow({ item }: { item: StockItem }) {
         </form>
       </TableCell>
       <TableCell>{item.unit}</TableCell>
+      <TableCell>{lastCount}</TableCell>
       <TableCell>
         <ActiveBadge active={item.active} />
       </TableCell>
