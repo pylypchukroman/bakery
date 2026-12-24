@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -173,6 +174,32 @@ export const stockItem = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
+
+/**
+ * Recipes: any intermediate the bakery mixes (croissant dough, levain, almond cream).
+ * `yieldKg` is what one batch of its Recipe weighs, an exact decimal in kg.
+ * `nameKey` is the name normalised by `nameKey()` in src/server/catalog/names.ts;
+ * uniqueness is among Doughs only, so a Dough may share a Product's name.
+ */
+export const dough = pgTable(
+  "dough",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    yieldKg: numeric("yield_kg", { precision: 12, scale: 3 }).notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("dough_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    check("dough_yield_positive", sql`${t.yieldKg} > 0`),
+  ],
 );
 
 /** Catalog: a wholesale business the bakery delivers to. */
