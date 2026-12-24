@@ -1,8 +1,3 @@
-/** Today's date (yyyy-mm-dd) in the Organization's timezone. */
-export function todayIn(timezone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
-}
-
 /** A yyyy-mm-dd date moved by whole days. */
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);

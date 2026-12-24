@@ -2,15 +2,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requirePageContext } from "@/server/page-context";
 import { ActiveBadge } from "@/components/active-badge";
 import Link from "next/link";
-import { latestCounts, listStockItems, STOCK_ITEM_KIND_LABELS, type LatestCount } from "@/server/stock";
+import {
+  canRecordStockCounts,
+  listLatestStockCounts,
+  listStockItems,
+  STOCK_ITEM_KIND_LABELS,
+  type LatestCount,
+} from "@/server/stock";
 import { CreateStockItemForm, StockItemRow } from "./stock-forms";
 
 export default async function StockPage() {
   const ctx = await requirePageContext();
-  const [items, latest] = await Promise.all([listStockItems(ctx), latestCounts(ctx)]);
+  const [items, latest] = await Promise.all([listStockItems(ctx), listLatestStockCounts(ctx)]);
   const latestOf = new Map(latest.map((count) => [count.stockItemId, count]));
   const canEdit = ctx.role === "org_admin";
-  const canCount = ctx.role === "org_admin" || ctx.role === "production";
+  const canCount = canRecordStockCounts(ctx.role);
 
   return (
     <>

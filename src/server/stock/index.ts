@@ -11,7 +11,8 @@ export {
 export {
   deleteStockCount,
   getStockCount,
-  latestCounts,
+  canRecordStockCounts,
+  listLatestStockCounts,
   listStockCounts,
   saveStockCount,
   type LatestCount,

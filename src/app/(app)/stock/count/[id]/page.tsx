@@ -5,6 +5,7 @@ import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
 import { getStockCount, listStockItems } from "@/server/stock";
 import { DeleteStockCountForm, StockCountForm } from "../count-form";
+import { countFormRows } from "../rows";
 
 export default async function StockCountPage({ params }: PageProps<"/stock/count/[id]">) {
   const ctx = await requirePageContext();
@@ -17,11 +18,7 @@ export default async function StockCountPage({ params }: PageProps<"/stock/count
     if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Stock Counts.</p>;
     throw error;
   }
-  // Every active Stock Item, plus inactive ones this count already holds.
-  const counted = new Map(count.lines.map((line) => [line.stockItemId, line.quantity]));
-  const rows = (await listStockItems(ctx))
-    .filter((item) => item.active || counted.has(item.id))
-    .map((item) => ({ stockItemId: item.id, name: item.name, unit: item.unit, quantity: counted.get(item.id) ?? "" }));
+  const rows = countFormRows(await listStockItems(ctx), count.lines);
 
   return (
     <>

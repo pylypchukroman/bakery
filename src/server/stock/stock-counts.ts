@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { isUniqueViolation } from "../catalog/names";
 import { getDb, type Queryable } from "../db/client";
+import { isRealDate, todayIn } from "../dates";
 import { NotFoundError, ValidationError } from "../errors";
 import { getOrganization } from "../organizations";
 import { stockCount, stockCountLine, stockItem } from "../db/schema";
-import { ROLES } from "../organizations/roles";
+import { ROLES, type Role } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
 import type { StockUnit } from "./values";
 
@@ -20,7 +21,12 @@ export type StockCountLine = { stockItemId: string; name: string; unit: StockUni
 export type StockCount = { id: string; date: string; lines: StockCountLine[] };
 
 /** Roles that record and see Stock Counts. Latest counts on /stock are for every role. */
-const COUNT_ROLES = ["org_admin", "production"] as const;
+const COUNT_ROLES = ["org_admin", "production"] as const satisfies Role[];
+
+/** Whether this role may record, edit, delete and see Stock Counts. */
+export function canRecordStockCounts(role: Role): boolean {
+  return (COUNT_ROLES as readonly Role[]).includes(role);
+}
 
 export type StockCountInput = {
   /** Set to edit that Stock Count; leave out to record a new one. */
@@ -45,8 +51,11 @@ export async function listStockCounts(ctx: RequestContext): Promise<StockCountSu
 
 export async function getStockCount(ctx: RequestContext, id: string): Promise<StockCount> {
   requireRole(ctx, ...COUNT_ROLES);
-  const [head] = await getDb().select({ id: stockCount.id, date: stockCount.date }).from(stockCount).where(ownCount(ctx, id));
-  if (!head) throw new NotFoundError("Stock Count");
+  const [countRow] = await getDb()
+    .select({ id: stockCount.id, date: stockCount.date })
+    .from(stockCount)
+    .where(ownCount(ctx, id));
+  if (!countRow) throw new NotFoundError("Stock Count");
   const lines = await getDb()
     .select({
       stockItemId: stockCountLine.stockItemId,
@@ -58,7 +67,7 @@ export async function getStockCount(ctx: RequestContext, id: string): Promise<St
     .innerJoin(stockItem, eq(stockItem.id, stockCountLine.stockItemId))
     .where(eq(stockCountLine.stockCountId, id))
     .orderBy(asc(stockItem.nameKey));
-  return { ...head, lines: lines.map((line) => ({ ...line, quantity: plainDecimal(line.quantity) })) };
+  return { ...countRow, lines: lines.map((line) => ({ ...line, quantity: plainDecimal(line.quantity) })) };
 }
 
 /**
@@ -103,8 +112,7 @@ export async function saveStockCount(ctx: RequestContext, input: StockCountInput
 async function assertCountDate(ctx: RequestContext, date: string) {
   if (!isRealDate(date)) throw new ValidationError("The count date must be a real date (yyyy-mm-dd).");
   const { timezone } = await getOrganization(ctx);
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
-  if (date > today) throw new ValidationError("The count date can't be after today.");
+  if (date > todayIn(timezone)) throw new ValidationError("The count date can't be after today.");
 }
 
 /**
@@ -136,27 +144,22 @@ async function checkedLines(ctx: RequestContext, tx: Queryable, countId: string,
     if (!item.active && !alreadyCounted.has(item.id)) {
       throw new ValidationError(`${item.name} is inactive and can't be counted.`);
     }
-    const quantity = countQuantity(line.quantity, COUNT_DECIMALS[item.unit]);
+    const places = COUNT_DECIMALS[item.unit];
+    const quantity = parseCountQuantity(line.quantity, places);
     if (quantity === null) {
-      const places = COUNT_DECIMALS[item.unit];
-      throw new ValidationError(`${item.name}: enter 0 or more ${item.unit}, with at most ${places} decimals.`);
+      throw new ValidationError(
+        `${item.name}: enter 0 or more ${item.unit}, written like 12.5 or 0.5, with at most ${places} decimals.`,
+      );
     }
     return { stockItemId: item.id, quantity };
   });
 }
 
 /** A quantity of 0 or more written as plain digits with at most `places` decimals, else null. */
-function countQuantity(raw: string, places: number): string | null {
+function parseCountQuantity(raw: string, places: number): string | null {
   const text = raw.trim();
   const pattern = new RegExp(`^\\d{1,9}(\\.\\d{1,${places}})?$`);
   return pattern.test(text) ? text : null;
-}
-
-/** A real calendar date written yyyy-mm-dd. */
-function isRealDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function dateTaken(date: string): ValidationError {
@@ -176,7 +179,7 @@ function ownCount(ctx: RequestContext, id: string) {
 }
 
 /** For each Stock Item that has ever been counted, its latest count; by name. Every role may see them. */
-export async function latestCounts(ctx: RequestContext): Promise<LatestCount[]> {
+export async function listLatestStockCounts(ctx: RequestContext): Promise<LatestCount[]> {
   requireRole(ctx, ...ROLES);
   const rows = await getDb()
     .selectDistinctOn([stockCountLine.stockItemId], {

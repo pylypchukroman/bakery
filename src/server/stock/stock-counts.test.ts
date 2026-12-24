@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
-import { createStockItem, deactivateStockItem, deleteStockCount, getStockCount, latestCounts, listStockCounts, saveStockCount } from ".";
+import { createStockItem, deactivateStockItem, deleteStockCount, getStockCount, listLatestStockCounts, listStockCounts, saveStockCount } from ".";
 
 async function bakery(slug = "bakery-a"): Promise<RequestContext> {
   const org = await createOrganizationWithAdmin({
@@ -24,7 +24,7 @@ async function items(admin: RequestContext) {
 
 /** Each Stock Item's latest count as [name, quantity, date], by name. */
 async function latest(ctx: RequestContext) {
-  return (await latestCounts(ctx)).map((c) => [c.name, c.quantity, c.date]);
+  return (await listLatestStockCounts(ctx)).map((c) => [c.name, c.quantity, c.date]);
 }
 
 describe("stock: Stock Counts", () => {
@@ -114,13 +114,13 @@ describe("stock: Stock Counts", () => {
     const refused = (stockItemId: string, quantity: string) =>
       saveStockCount(admin, { date: "2026-12-20", lines: [{ stockItemId, quantity }] });
 
-    for (const bad of ["-1", "abc", "", "1,5", "1e3", "2.0005"]) {
+    for (const bad of ["-1", "abc", "", "1,5", ".5", "1e3", "2.0005"]) {
       await expect(refused(butter.id, bad)).rejects.toThrow(
-        new ValidationError("Butter: enter 0 or more kg, with at most 3 decimals."),
+        new ValidationError("Butter: enter 0 or more kg, written like 12.5 or 0.5, with at most 3 decimals."),
       );
     }
     await expect(refused(bags.id, "1.005")).rejects.toThrow(
-      new ValidationError("Bread bags: enter 0 or more each, with at most 2 decimals."),
+      new ValidationError("Bread bags: enter 0 or more each, written like 12.5 or 0.5, with at most 2 decimals."),
     );
     expect(await listStockCounts(admin)).toEqual([]);
     expect(await latest(admin)).toEqual([]);
@@ -245,7 +245,7 @@ describe("stock: Stock Count tenant isolation", () => {
     const line = [{ stockItemId: butter.id, quantity: "0" }];
 
     expect(await listStockCounts(b)).toEqual([]);
-    expect(await latestCounts(b)).toEqual([]);
+    expect(await listLatestStockCounts(b)).toEqual([]);
     await expect(getStockCount(b, count.id)).rejects.toThrow(NotFoundError);
     await expect(saveStockCount(b, { id: count.id, date: "2026-12-20", lines: line })).rejects.toThrow(NotFoundError);
     await expect(deleteStockCount(b, count.id)).rejects.toThrow(NotFoundError);

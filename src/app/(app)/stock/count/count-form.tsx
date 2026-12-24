@@ -5,13 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { StockUnit } from "@/server/stock/values";
+import type { StockCountLine } from "@/server/stock";
 import { deleteStockCountAction, saveStockCountAction } from "./actions";
 
-export type CountRow = { stockItemId: string; name: string; unit: StockUnit; quantity: string };
-
 /** A date and one quantity field per Stock Item; blanks are "not counted this time". */
-export function StockCountForm({ id, date, rows }: { id?: string; date: string; rows: CountRow[] }) {
+export function StockCountForm({ id, date, rows }: { id?: string; date: string; rows: StockCountLine[] }) {
   return (
     <ActionForm action={saveStockCountAction} className="grid max-w-xl gap-4">
       <input type="hidden" name="id" value={id ?? ""} />

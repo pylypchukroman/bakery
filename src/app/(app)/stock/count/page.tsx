@@ -4,8 +4,9 @@ import { ForbiddenError } from "@/server/errors";
 import { getOrganization } from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
 import { listStockCounts, listStockItems } from "@/server/stock";
-import { todayIn } from "../../orders/dates";
+import { todayIn } from "@/server/dates";
 import { StockCountForm } from "./count-form";
+import { countFormRows } from "./rows";
 
 export default async function StockCountsPage() {
   const ctx = await requirePageContext();
@@ -17,9 +18,7 @@ export default async function StockCountsPage() {
     throw error;
   }
   const [items, organization] = await Promise.all([listStockItems(ctx), getOrganization(ctx)]);
-  const rows = items
-    .filter((item) => item.active)
-    .map((item) => ({ stockItemId: item.id, name: item.name, unit: item.unit, quantity: "" }));
+  const rows = countFormRows(items);
 
   return (
     <>
