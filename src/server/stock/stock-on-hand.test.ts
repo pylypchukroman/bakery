@@ -1,0 +1,188 @@
+import { describe, expect, it } from "vitest";
+import { createCustomer, createProduct } from "../catalog";
+import { todayIn } from "../dates";
+import { createOrganizationWithAdmin } from "../organizations";
+import { deleteOrder, saveOrder } from "../orders";
+import { createDough, saveDoughRecipe, saveProductRecipe } from "../recipes";
+import type { RequestContext } from "../request-context";
+import { createStockItem, listStockOnHand, saveStockCount } from ".";
+
+const TIMEZONE = "Australia/Sydney";
+
+/** The date `n` days from today in the bakery's timezone (negative for the past). */
+function day(n: number): string {
+  const d = new Date(`${todayIn(TIMEZONE)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+async function bakery(slug = "bakery-a"): Promise<RequestContext> {
+  const org = await createOrganizationWithAdmin({
+    name: `Bakery ${slug}`,
+    slug,
+    timezone: TIMEZONE,
+    admin: { name: "Admin", email: `admin@${slug}.test`, password: "password-123-abc" },
+  });
+  return { ...org, role: "org_admin" };
+}
+
+const stock = (id: string, quantity: string) => ({ componentKind: "stock_item", componentId: id, quantity });
+const doughLine = (id: string, grams: string) => ({ componentKind: "dough", componentId: id, quantity: grams });
+
+/**
+ * Croissant dough makes 2.4 kg from flour 1000 g and butter 600 g.
+ * One croissant uses 80 g of croissant dough and 1 bag.
+ */
+async function croissants(admin: RequestContext) {
+  const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+  const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
+  const bags = await createStockItem(admin, { name: "Bags", kind: "packaging", unit: "each" });
+  const dough = await createDough(admin, { name: "Croissant dough", yieldKg: "2.4" });
+  await saveDoughRecipe(admin, dough.id, { yieldKg: "2.4", lines: [stock(flour.id, "1000"), stock(butter.id, "600")] });
+  const croissant = await createProduct(admin, { name: "Croissant" });
+  await saveProductRecipe(admin, croissant.id, { lines: [doughLine(dough.id, "80"), stock(bags.id, "1")] });
+  const cafe = await createCustomer(admin, { name: "Cafe" });
+  return { flour, butter, bags, dough, croissant, cafe };
+}
+
+async function order(admin: RequestContext, customerId: string, deliveryDate: string, productId: string, quantity: number) {
+  return saveOrder(admin, { customerId, deliveryDate, source: "phone", lines: [{ productId, quantity }] });
+}
+
+/** Each Stock Item as [name, last counted quantity, used since, on hand today]. */
+async function onHand(ctx: RequestContext) {
+  return (await listStockOnHand(ctx)).items.map((i) => [i.name, i.lastCount?.quantity ?? null, i.usedSince, i.onHand]);
+}
+
+describe("stock: Stock on Hand today", () => {
+  it("charges Orders delivered after the count's date and up to today, through Product and Dough Recipes", async () => {
+    const admin = await bakery();
+    const { flour, butter, bags, croissant, cafe } = await croissants(admin);
+    await saveStockCount(admin, {
+      date: day(-2),
+      lines: [
+        { stockItemId: flour.id, quantity: "25" },
+        { stockItemId: butter.id, quantity: "10" },
+        { stockItemId: bags.id, quantity: "500" },
+      ],
+    });
+    await order(admin, cafe.id, day(-2), croissant.id, 100); // on the count's date: already counted
+    await order(admin, cafe.id, day(-1), croissant.id, 30);
+    await order(admin, cafe.id, day(0), croissant.id, 60);
+    await order(admin, cafe.id, day(1), croissant.id, 1000); // tomorrow: not used yet
+
+    // 90 croissants → 7.2 kg of dough → flour 7.2 × 1000/2400 = 3 kg, butter 7.2 × 600/2400 = 1.8 kg.
+    expect(await onHand(admin)).toEqual([
+      ["Bags", "500", "90", "410"],
+      ["Butter", "10", "1.8", "8.2"],
+      ["Flour", "25", "3", "22"],
+    ]);
+  });
+
+  it("a never-counted Stock Item shows no numbers; a partial count only moves the items it includes", async () => {
+    const admin = await bakery();
+    const { flour, butter, croissant, cafe } = await croissants(admin);
+    await saveStockCount(admin, { date: day(-5), lines: [{ stockItemId: flour.id, quantity: "30" }, { stockItemId: butter.id, quantity: "12" }] });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "9" }] });
+    await order(admin, cafe.id, day(-3), croissant.id, 30); // after flour's count, before butter's latest
+    await order(admin, cafe.id, day(0), croissant.id, 60);
+
+    // Flour: 90 croissants since day -5 → 3 kg. Butter: 60 since day -1 → 1.2 kg. Bags: never counted.
+    expect(await onHand(admin)).toEqual([
+      ["Bags", null, null, null],
+      ["Butter", "9", "1.2", "7.8"],
+      ["Flour", "30", "3", "27"],
+    ]);
+  });
+
+  it("shows a negative balance when usage is more than the last count", async () => {
+    const admin = await bakery();
+    const { butter, croissant, cafe } = await croissants(admin);
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "1" }] });
+    await order(admin, cafe.id, day(0), croissant.id, 100); // 8 kg dough → 2 kg butter
+
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      usedSince: "2",
+      onHand: "-1",
+    });
+  });
+
+  it("expands nested Doughs, scaling each by its own yield", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const salt = await createStockItem(admin, { name: "Salt", kind: "ingredient", unit: "kg" });
+    // Levain makes 2 kg from 1000 g flour. Sourdough makes 10 kg from 2000 g levain, 6000 g flour, 200 g salt.
+    const levain = await createDough(admin, { name: "Levain", yieldKg: "2" });
+    await saveDoughRecipe(admin, levain.id, { yieldKg: "2", lines: [stock(flour.id, "1000")] });
+    const sourdough = await createDough(admin, { name: "Sourdough", yieldKg: "10" });
+    await saveDoughRecipe(admin, sourdough.id, {
+      yieldKg: "10",
+      lines: [doughLine(levain.id, "2000"), stock(flour.id, "6000"), stock(salt.id, "200")],
+    });
+    const loaf = await createProduct(admin, { name: "Sourdough loaf" });
+    await saveProductRecipe(admin, loaf.id, { lines: [doughLine(sourdough.id, "1000")] });
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: flour.id, quantity: "50" }, { stockItemId: salt.id, quantity: "5" }] });
+    await order(admin, cafe.id, day(0), loaf.id, 10);
+
+    // 10 kg sourdough → levain 2 kg (flour 1 kg) + flour 6 kg + salt 0.2 kg.
+    expect(await onHand(admin)).toEqual([
+      ["Flour", "50", "7", "43"],
+      ["Salt", "5", "0.2", "4.8"],
+    ]);
+  });
+
+  it("counts active Products without a Recipe and names active Doughs without lines; their Orders use nothing", async () => {
+    const admin = await bakery();
+    const { butter, cafe } = await croissants(admin);
+    const baguette = await createProduct(admin, { name: "Baguette" });
+    await createProduct(admin, { name: "Brioche" });
+    await createDough(admin, { name: "Almond cream", yieldKg: "1" });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    await order(admin, cafe.id, day(0), baguette.id, 50);
+
+    const result = await listStockOnHand(admin);
+    expect(result.productsWithoutRecipe).toBe(2);
+    expect(result.doughsWithoutLines).toEqual(["Almond cream"]);
+    expect(result.items.find((i) => i.name === "Butter")).toMatchObject({ usedSince: "0", onHand: "10" });
+  });
+
+  it("follows Order edits and deletes and Recipe changes on the next read; nothing is stored", async () => {
+    const admin = await bakery();
+    const { butter, bags, dough, croissant, cafe } = await croissants(admin);
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    const placed = await order(admin, cafe.id, day(0), croissant.id, 100);
+    const butterNow = async () => (await listStockOnHand(admin)).items.find((i) => i.name === "Butter")?.onHand;
+
+    expect(await butterNow()).toBe("8");
+    await order(admin, cafe.id, day(0), croissant.id, 40); // same Customer and date: replaces the lines
+    expect(await butterNow()).toBe("9.2");
+    await saveProductRecipe(admin, croissant.id, { lines: [doughLine(dough.id, "120"), stock(bags.id, "1")] });
+    expect(await butterNow()).toBe("8.8");
+    await deleteOrder(admin, placed.id);
+    expect(await butterNow()).toBe("10");
+  });
+});
+
+describe("stock: Stock on Hand access and tenancy", () => {
+  it("every role can read Stock on Hand", async () => {
+    const admin = await bakery();
+    await croissants(admin);
+    for (const role of ["production", "baker"] as const) {
+      expect((await listStockOnHand({ ...admin, role })).items.map((i) => i.name)).toEqual(["Bags", "Butter", "Flour"]);
+    }
+  });
+
+  it("Organization B's Orders, Recipes and counts never affect A's Stock on Hand", async () => {
+    const a = await bakery("bakery-a");
+    const b = await bakery("bakery-b");
+    const inA = await croissants(a);
+    const inB = await croissants(b);
+    await saveStockCount(a, { date: day(-1), lines: [{ stockItemId: inA.butter.id, quantity: "10" }] });
+    await saveStockCount(b, { date: day(-1), lines: [{ stockItemId: inB.butter.id, quantity: "3" }] });
+    await order(b, inB.cafe.id, day(0), inB.croissant.id, 100);
+
+    expect((await listStockOnHand(a)).items.find((i) => i.name === "Butter")).toMatchObject({ usedSince: "0", onHand: "10" });
+    expect((await listStockOnHand(b)).items.find((i) => i.name === "Butter")).toMatchObject({ usedSince: "2", onHand: "1" });
+  });
+});

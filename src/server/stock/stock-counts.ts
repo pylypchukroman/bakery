@@ -8,6 +8,7 @@ import { getOrganization } from "../organizations";
 import { stockCount, stockCountLine, stockItem } from "../db/schema";
 import { ROLES, type Role } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
+import { plainDecimal } from "./decimals";
 import type { StockUnit } from "./values";
 
 /** Decimals a counted quantity may have, by unit. */
@@ -206,7 +207,3 @@ export async function listLatestStockCounts(ctx: RequestContext): Promise<Latest
     }));
 }
 
-/** "12.5000" → "12.5", "0.0000" → "0". */
-function plainDecimal(stored: string): string {
-  return stored.includes(".") ? stored.replace(/\.?0+$/, "") : stored;
-}
