@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { todayIn } from "../dates";
+import { addDays, todayIn } from "../dates";
 import { getDb } from "../db/client";
 import { dough, order, orderLine, product, recipeLine, stockCount, stockCountLine, stockItem } from "../db/schema";
 import { getOrganization } from "../organizations";
@@ -18,6 +18,9 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 // Postgres carries to at least 16 significant digits; "used since" is then rounded once to the
 // unit's display decimals and "on hand" is the count minus that rounded figure, so the three
 // numbers on screen always add up. Whether the Stock Item is short is decided before rounding.
+//
+// Projected Stock on Hand is the same calculation run to the end of the horizon (today + 7 days)
+// with the Orders already entered: "will we run out of butter this week?"
 
 export type StockOnHandRow = {
   stockItemId: string;
@@ -33,10 +36,16 @@ export type StockOnHandRow = {
   onHand: string | null;
   /** True when usage is more than the latest count, however little. */
   negative: boolean;
+  /** Latest count − usage up to the horizon end; "-0" for a tiny shortage; null when never counted. */
+  projected: string | null;
+  /** True when usage up to the horizon end is more than the latest count. */
+  projectedNegative: boolean;
 };
 
 export type StockOnHand = {
   items: StockOnHandRow[];
+  /** The last day the projection charges Orders for (yyyy-mm-dd): today + the horizon. */
+  horizonEnd: string;
   /** Active Products with no Recipe lines: their Orders use up no stock. */
   productsWithoutRecipe: number;
   /** Active Doughs with no Recipe lines, by name: Products using them charge nothing for them. */
@@ -49,11 +58,15 @@ export type StockOnHand = {
  */
 const MAX_DOUGH_DEPTH = 32;
 
+/** Days ahead the projection looks. A setting can come later. */
+const HORIZON_DAYS = 7;
+
 /** Every Stock Item of the Organization, by name, with today's Stock on Hand. Every role may see it. */
 export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand> {
   requireRole(ctx, ...ROLES);
   const org = ctx.organizationId;
   const today = todayIn((await getOrganization(ctx)).timezone);
+  const horizonEnd = addDays(today, HORIZON_DAYS);
   const db = getDb();
   const decimals = sql`case ${stockItem.unit} ${sql.join(
     Object.entries(UNIT_DECIMALS).map(([unit, places]) => sql`when ${unit}::stock_unit then ${places}::int`),
@@ -70,6 +83,8 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
     count_date: string | null;
     used: string | null;
     short: boolean | null;
+    used_to_horizon: string | null;
+    short_at_horizon: boolean | null;
   }>(sql`
     with recursive expand(product_id, dough_id, stock_item_id, factor, depth) as (
       select ${recipeLine.productId}, ${recipeLine.componentDoughId}, ${recipeLine.componentStockItemId},
@@ -98,12 +113,14 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
       order by ${stockCountLine.stockItemId}, ${stockCount.date} desc
     ),
     used as (
-      select pu.stock_item_id, sum(${orderLine.quantity} * pu.per_unit) as used
+      select pu.stock_item_id,
+             sum(${orderLine.quantity} * pu.per_unit) filter (where ${order.deliveryDate} <= ${today}) as used,
+             sum(${orderLine.quantity} * pu.per_unit) as used_to_horizon
       from latest la
       join per_unit pu on pu.stock_item_id = la.stock_item_id
       join ${orderLine} on ${orderLine.productId} = pu.product_id and ${orderLine.organizationId} = ${org}
       join ${order} on ${order.id} = ${orderLine.orderId} and ${order.organizationId} = ${org}
-      where ${order.deliveryDate} > la.date and ${order.deliveryDate} <= ${today}
+      where ${order.deliveryDate} > la.date and ${order.deliveryDate} <= ${horizonEnd}
       group by pu.stock_item_id
     )
     select ${stockItem.id} as id, ${stockItem.name} as name, ${stockItem.kind} as kind,
@@ -113,7 +130,11 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
            case when la.stock_item_id is null then null
                 else round(coalesce(u.used, 0), ${decimals})::text end as used,
            case when la.stock_item_id is null then null
-                else coalesce(u.used, 0) > la.quantity end as short
+                else coalesce(u.used, 0) > la.quantity end as short,
+           case when la.stock_item_id is null then null
+                else round(coalesce(u.used_to_horizon, 0), ${decimals})::text end as used_to_horizon,
+           case when la.stock_item_id is null then null
+                else coalesce(u.used_to_horizon, 0) > la.quantity end as short_at_horizon
     from ${stockItem}
     left join latest la on la.stock_item_id = ${stockItem.id}
     left join used u on u.stock_item_id = ${stockItem.id}
@@ -135,6 +156,7 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
 
   return {
     items: rows.map((row) => toRow(row)),
+    horizonEnd,
     productsWithoutRecipe: missing?.products ?? 0,
     doughsWithoutLines: missing?.doughs ?? [],
   };
@@ -150,20 +172,38 @@ function toRow(row: {
   count_date: string | null;
   used: string | null;
   short: boolean | null;
+  used_to_horizon: string | null;
+  short_at_horizon: boolean | null;
 }): StockOnHandRow {
   const base = { stockItemId: row.id, name: row.name, kind: row.kind, unit: row.unit, active: row.active };
-  if (row.count_quantity === null || row.count_date === null || row.used === null) {
-    return { ...base, lastCount: null, usedSince: null, onHand: null, negative: false };
+  if (row.count_quantity === null || row.count_date === null || row.used === null || row.used_to_horizon === null) {
+    return {
+      ...base,
+      lastCount: null,
+      usedSince: null,
+      onHand: null,
+      negative: false,
+      projected: null,
+      projectedNegative: false,
+    };
   }
   const negative = row.short === true;
-  const onHand = plainDecimal(subtract(row.count_quantity, row.used));
+  const projectedNegative = row.short_at_horizon === true;
   return {
     ...base,
     lastCount: { quantity: plainDecimal(row.count_quantity), date: row.count_date },
     usedSince: plainDecimal(row.used),
-    onHand: negative && onHand === "0" ? "-0" : onHand,
+    onHand: remaining(row.count_quantity, row.used, negative),
     negative,
+    projected: remaining(row.count_quantity, row.used_to_horizon, projectedNegative),
+    projectedNegative,
   };
+}
+
+/** Count − rounded usage, without trailing zeros; "-0" when short by less than the display shows. */
+function remaining(count: string, used: string, short: boolean): string {
+  const left = plainDecimal(subtract(count, used));
+  return short && left === "0" ? "-0" : left;
 }
 
 /** a − b for decimal text, exactly: scaled to whole numbers with BigInt. */

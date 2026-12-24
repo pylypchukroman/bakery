@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCustomer, createProduct } from "../catalog";
-import { todayIn } from "../dates";
+import { addDays, todayIn } from "../dates";
 import { createOrganizationWithAdmin } from "../organizations";
 import { deleteOrder, saveOrder } from "../orders";
 import { createDough, saveDoughRecipe, saveProductRecipe } from "../recipes";
@@ -11,9 +11,7 @@ const TIMEZONE = "Australia/Sydney";
 
 /** The date `n` days from today in the bakery's timezone (negative for the past). */
 function day(n: number): string {
-  const d = new Date(`${todayIn(TIMEZONE)}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+  return addDays(todayIn(TIMEZONE), n);
 }
 
 async function bakery(slug = "bakery-a"): Promise<RequestContext> {
@@ -227,5 +225,61 @@ describe("stock: Stock on Hand access and tenancy", () => {
 
     expect((await listStockOnHand(a)).items.find((i) => i.name === "Butter")).toMatchObject({ usedSince: "0", onHand: "10" });
     expect((await listStockOnHand(b)).items.find((i) => i.name === "Butter")).toMatchObject({ usedSince: "2", onHand: "1" });
+  });
+});
+
+describe("stock: Projected Stock on Hand", () => {
+  it("projects to today + 7: Orders up to that day are charged, later ones aren't; the horizon end date is given", async () => {
+    const admin = await bakery();
+    const { butter, croissant, cafe } = await croissants(admin);
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    await order(admin, cafe.id, day(0), croissant.id, 40); // today: 0.8 kg butter
+    await order(admin, cafe.id, day(3), croissant.id, 100); // 2 kg
+    await order(admin, cafe.id, day(7), croissant.id, 300); // last day of the horizon: 6 kg
+    await order(admin, cafe.id, day(8), croissant.id, 1000); // after the horizon
+
+    const result = await listStockOnHand(admin);
+    expect(result.horizonEnd).toBe(day(7));
+    expect(result.items.find((i) => i.name === "Butter")).toMatchObject({
+      onHand: "9.2",
+      projected: "1.2",
+      projectedNegative: false,
+    });
+    expect(result.items.find((i) => i.name === "Flour")).toMatchObject({ projected: null, projectedNegative: false });
+  });
+
+  it("shows a projected shortage while today's Stock on Hand is still positive; a later count resets both", async () => {
+    const admin = await bakery();
+    const { butter, croissant, cafe } = await croissants(admin);
+    await saveStockCount(admin, { date: day(-3), lines: [{ stockItemId: butter.id, quantity: "5" }] });
+    await order(admin, cafe.id, day(-2), croissant.id, 50); // 1 kg
+    await order(admin, cafe.id, day(5), croissant.id, 250); // 5 kg
+
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      onHand: "4",
+      negative: false,
+      projected: "-1",
+      projectedNegative: true,
+    });
+
+    await saveStockCount(admin, { date: day(0), lines: [{ stockItemId: butter.id, quantity: "8" }] });
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      onHand: "8",
+      projected: "3",
+      projectedNegative: false,
+    });
+  });
+
+  it("Organization B's upcoming Orders never affect A's projection", async () => {
+    const a = await bakery("bakery-a");
+    const b = await bakery("bakery-b");
+    const inA = await croissants(a);
+    const inB = await croissants(b);
+    await saveStockCount(a, { date: day(-1), lines: [{ stockItemId: inA.butter.id, quantity: "10" }] });
+    await saveStockCount(b, { date: day(-1), lines: [{ stockItemId: inB.butter.id, quantity: "10" }] });
+    await order(b, inB.cafe.id, day(4), inB.croissant.id, 200); // 4 kg in B
+
+    expect((await listStockOnHand(a)).items.find((i) => i.name === "Butter")).toMatchObject({ projected: "10" });
+    expect((await listStockOnHand(b)).items.find((i) => i.name === "Butter")).toMatchObject({ projected: "6" });
   });
 });

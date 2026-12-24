@@ -8,7 +8,7 @@ import { CreateStockItemForm, StockItemRow } from "./stock-forms";
 
 export default async function StockPage() {
   const ctx = await requirePageContext();
-  const { items, productsWithoutRecipe, doughsWithoutLines } = await listStockOnHand(ctx);
+  const { items, horizonEnd, productsWithoutRecipe, doughsWithoutLines } = await listStockOnHand(ctx);
   const canEdit = ctx.role === "org_admin";
   const canCount = canRecordStockCounts(ctx.role);
 
@@ -16,7 +16,7 @@ export default async function StockPage() {
     <>
       <h1>Stock</h1>
       <p className="text-muted-foreground">
-        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes.
+        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes. Projected also takes off the Orders already entered up to {horizonEnd}.
       </p>
       {canCount && (
         <p>
@@ -37,6 +37,7 @@ export default async function StockPage() {
               <TableHead>Last count</TableHead>
               <TableHead>Used since</TableHead>
               <TableHead>On hand today</TableHead>
+              <TableHead>Projected to {horizonEnd}</TableHead>
               <TableHead>Status</TableHead>
               {canEdit && (
                 <TableHead>
@@ -82,6 +83,7 @@ function CountCells({ row }: { row: StockOnHandRow }) {
         </TableCell>
         <TableCell />
         <TableCell />
+        <TableCell />
       </>
     );
   }
@@ -93,11 +95,19 @@ function CountCells({ row }: { row: StockOnHandRow }) {
       <TableCell>
         {row.usedSince} {row.unit}
       </TableCell>
-      <TableCell className={row.negative ? "font-medium text-destructive" : "font-medium"}>
-        {row.onHand} {row.unit}
-        {row.negative && " short"}
-      </TableCell>
+      <Remaining value={row.onHand} unit={row.unit} short={row.negative} />
+      <Remaining value={row.projected} unit={row.unit} short={row.projectedNegative} />
     </>
+  );
+}
+
+/** A quantity left; a shortage is red and says "short", never colour alone. */
+function Remaining({ value, unit, short }: { value: string | null; unit: string; short: boolean }) {
+  return (
+    <TableCell className={short ? "font-medium text-destructive" : "font-medium"}>
+      {value} {unit}
+      {short && " short"}
+    </TableCell>
   );
 }
 
