@@ -3,7 +3,7 @@ import { ActiveBadge } from "@/components/active-badge";
 import { StatusText } from "@/components/status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePageContext } from "@/server/page-context";
-import { canRecordStockCounts, listStockOnHand, STOCK_ITEM_KIND_LABELS, type StockOnHandRow } from "@/server/stock";
+import { canRecordStockCounts, listStockOnHand, STOCK_ITEM_KIND_LABELS, type Remaining as RemainingQuantity, type StockItemOnHand } from "@/server/stock";
 import { CreateStockItemForm, StockItemRow } from "./stock-forms";
 
 export default async function StockPage() {
@@ -73,8 +73,8 @@ export default async function StockPage() {
   );
 }
 
-/** Last count, used since and on hand today; "Not counted" for a Stock Item no Stock Count includes. */
-function CountCells({ row }: { row: StockOnHandRow }) {
+/** Last count, used since, on hand today and projected; "Not counted" for a Stock Item no Stock Count includes. */
+function CountCells({ row }: { row: StockItemOnHand }) {
   if (!row.lastCount) {
     return (
       <>
@@ -95,18 +95,19 @@ function CountCells({ row }: { row: StockOnHandRow }) {
       <TableCell>
         {row.usedSince} {row.unit}
       </TableCell>
-      <Remaining value={row.onHand} unit={row.unit} short={row.negative} />
-      <Remaining value={row.projected} unit={row.unit} short={row.projectedNegative} />
+      <Remaining left={row.onHand} unit={row.unit} />
+      <Remaining left={row.projected} unit={row.unit} />
     </>
   );
 }
 
 /** A quantity left; a shortage is red and says "short", never colour alone. */
-function Remaining({ value, unit, short }: { value: string | null; unit: string; short: boolean }) {
+function Remaining({ left, unit }: { left: RemainingQuantity | null; unit: string }) {
+  if (!left) return <TableCell />;
   return (
-    <TableCell className={short ? "font-medium text-destructive" : "font-medium"}>
-      {value} {unit}
-      {short && " short"}
+    <TableCell className={left.short ? "font-medium text-destructive" : "font-medium"}>
+      {left.value} {unit}
+      {left.short && " short"}
     </TableCell>
   );
 }
