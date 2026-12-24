@@ -5,6 +5,7 @@ import { getDb } from "../db/client";
 import { stockItem } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { ROLES } from "../organizations/roles";
+import { namesOfUsers, whereUsed } from "../recipes";
 import { requireRole, type RequestContext } from "../request-context";
 import { isStockItemKind, isStockUnit, type StockItemKind, type StockUnit } from "./values";
 
@@ -74,8 +75,16 @@ export async function setStockItemKind(ctx: RequestContext, id: string, kind: st
   return update(ctx, id, { kind: validKind(kind) });
 }
 
+/** Refused while any Recipe uses the Stock Item; the message names those Recipes' owners. */
 export async function deactivateStockItem(ctx: RequestContext, id: string): Promise<StockItem> {
   requireRole(ctx, "org_admin");
+  const item = await getStockItem(ctx, id);
+  const users = await whereUsed(ctx, { componentKind: "stock_item", componentId: id });
+  if (users.doughs.length + users.products.length > 0) {
+    throw new ValidationError(
+      `${item.name} is used in the Recipes of ${namesOfUsers(users)}. Remove it from them before deactivating it.`,
+    );
+  }
   return update(ctx, id, { active: false });
 }
 

@@ -11,6 +11,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { STOCK_ITEM_KINDS, STOCK_UNITS } from "../stock/values";
@@ -199,6 +200,43 @@ export const dough = pgTable(
   (t) => [
     uniqueIndex("dough_organization_name_key_uq").on(t.organizationId, t.nameKey),
     check("dough_yield_positive", sql`${t.yieldKg} > 0`),
+  ],
+);
+
+/**
+ * Recipes: one line of a Recipe. The owner is exactly one of a Product (per one unit)
+ * or a Dough (per batch); the component is exactly one of a Stock Item or a Dough.
+ * `quantity` is in the component's base unit (kg, l or each; kg for a Dough) as an
+ * exact decimal; it is entered and shown in g, ml or each. `position` keeps the order
+ * the lines were entered in. Deleting the owner deletes its lines; a component in use
+ * can't be deleted ("no action" rather than "restrict", checked at the end of the statement,
+ * so deleting a whole Organization still cascades).
+ */
+export const recipeLine = pgTable(
+  "recipe_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    productId: text("product_id").references(() => product.id, { onDelete: "cascade" }),
+    doughId: text("dough_id").references(() => dough.id, { onDelete: "cascade" }),
+    componentStockItemId: text("component_stock_item_id").references(() => stockItem.id, { onDelete: "no action" }),
+    componentDoughId: text("component_dough_id").references(() => dough.id, { onDelete: "no action" }),
+    quantity: numeric("quantity", { precision: 14, scale: 4 }).notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    check("recipe_line_one_owner", sql`num_nonnulls(${t.productId}, ${t.doughId}) = 1`),
+    check("recipe_line_one_component", sql`num_nonnulls(${t.componentStockItemId}, ${t.componentDoughId}) = 1`),
+    check("recipe_line_quantity_positive", sql`${t.quantity} > 0`),
+    // With exactly one owner and one component set, this is unique per (owner, component).
+    unique("recipe_line_owner_component_uq")
+      .on(t.productId, t.doughId, t.componentStockItemId, t.componentDoughId)
+      .nullsNotDistinct(),
+    index("recipe_line_dough_idx").on(t.doughId),
+    index("recipe_line_component_stock_item_idx").on(t.componentStockItemId),
+    index("recipe_line_component_dough_idx").on(t.componentDoughId),
   ],
 );
 

@@ -2,22 +2,25 @@ import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActiveBadge } from "@/components/active-badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { getDough } from "@/server/recipes";
+import { getDough, getDoughRecipe, listRecipeComponents } from "@/server/recipes";
+import { DoughRecipeForm } from "./recipe-form";
 
-/** A Dough's own page. The Recipe comes in a later ticket; for now it shows the name and yield. */
+/** A Dough's own page: its Recipe as entered. Org admins edit the yield and lines in one form. */
 export default async function DoughPage({ params }: PageProps<"/doughs/[id]">) {
   const ctx = await requirePageContext();
   const { id } = await params;
-  let dough;
+  let dough, recipe;
   try {
-    dough = await getDough(ctx, id);
+    [dough, recipe] = await Promise.all([getDough(ctx, id), getDoughRecipe(ctx, id)]);
   } catch (error) {
     if (error instanceof NotFoundError) notFound();
     if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Doughs.</p>;
     throw error;
   }
+  const canEdit = ctx.role === "org_admin";
 
   return (
     <>
@@ -29,13 +32,49 @@ export default async function DoughPage({ params }: PageProps<"/doughs/[id]">) {
       </p>
       <h1>{dough.name}</h1>
       <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-6 gap-y-1">
-        <dt className="text-muted-foreground">Batch yields</dt>
-        <dd className="tabular-nums">{dough.yieldKg} kg</dd>
         <dt className="text-muted-foreground">Status</dt>
         <dd>
           <ActiveBadge active={dough.active} />
         </dd>
       </dl>
+      <h2>Recipe</h2>
+      {canEdit ? (
+        <DoughRecipeForm
+          doughId={dough.id}
+          yieldKg={recipe.yieldKg}
+          lines={recipe.lines}
+          components={await listRecipeComponents(ctx)}
+        />
+      ) : (
+        <>
+          {recipe.lines.length === 0 ? (
+            <p className="text-muted-foreground">No Recipe yet.</p>
+          ) : (
+            <Table className="w-fit">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Stock Item</TableHead>
+                  <TableHead className="text-right">Quantity</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recipe.lines.map((line) => (
+                  <TableRow key={`${line.componentKind}:${line.componentId}`}>
+                    <TableCell>{line.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {line.quantity} {line.entryUnit}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <p>
+            <span className="text-muted-foreground">Batch yields</span>{" "}
+            <span className="tabular-nums">{recipe.yieldKg} kg</span>
+          </p>
+        </>
+      )}
     </>
   );
 }

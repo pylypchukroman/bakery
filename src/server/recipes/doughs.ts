@@ -112,10 +112,16 @@ function validName(raw: string): string {
   return name;
 }
 
-/** Up to 3 decimals (grams) and 9 digits before the point, as the column holds. */
+export const YIELD_PROBLEM = "A Dough's yield is a weight in kg greater than 0, with at most 3 decimals.";
+
+/** A yield as canonical kg text, or null: up to 3 decimals (grams) and 9 digits before the point, as the column holds. */
+export function parseYield(raw: string): string | null {
+  return parsePositiveDecimal(raw, 3, 9);
+}
+
 function validYield(raw: string): string {
-  const yieldKg = parsePositiveDecimal(raw, 3, 9);
-  if (!yieldKg) throw new ValidationError("A Dough's yield is a weight in kg greater than 0, with at most 3 decimals.");
+  const yieldKg = parseYield(raw);
+  if (!yieldKg) throw new ValidationError(YIELD_PROBLEM);
   return yieldKg;
 }
 

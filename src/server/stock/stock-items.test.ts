@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
+import { createDough, saveDoughRecipe } from "../recipes";
 import type { RequestContext } from "../request-context";
 import {
   createStockItem,
@@ -133,5 +134,32 @@ describe("stock: Stock Item tenant isolation", () => {
 
     expect((await listStockItems(ctxA)).map((s) => s.name)).toEqual(["Butter"]);
     expect((await listStockItems(ctxB)).map((s) => s.name)).toEqual(["butter"]);
+  });
+});
+
+describe("stock: deactivating a Stock Item used in a Recipe", () => {
+  it("is refused, naming the Doughs whose Recipes use it, and works once it's removed from them", async () => {
+    const admin = await bakery();
+    const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const croissant = await createDough(admin, { name: "Croissant dough", yieldKg: "2.4" });
+    const brioche = await createDough(admin, { name: "Brioche dough", yieldKg: "2" });
+    const line = (id: string, quantity: string) => ({ componentKind: "stock_item", componentId: id, quantity });
+    await saveDoughRecipe(admin, croissant.id, { yieldKg: "2.4", lines: [line(flour.id, "1000"), line(butter.id, "600")] });
+    await saveDoughRecipe(admin, brioche.id, { yieldKg: "2", lines: [line(butter.id, "300")] });
+
+    await expect(deactivateStockItem(admin, butter.id)).rejects.toThrow(
+      new ValidationError(
+        'Butter is used in the Recipes of Brioche dough and Croissant dough. Remove it from them before deactivating it.',
+      ),
+    );
+    expect(await getStockItem(admin, butter.id)).toMatchObject({ active: true });
+
+    await saveDoughRecipe(admin, croissant.id, { yieldKg: "2.4", lines: [line(flour.id, "1000")] });
+    await expect(deactivateStockItem(admin, butter.id)).rejects.toThrow(
+      new ValidationError("Butter is used in the Recipes of Brioche dough. Remove it from them before deactivating it."),
+    );
+    await saveDoughRecipe(admin, brioche.id, { yieldKg: "2", lines: [] });
+    expect(await deactivateStockItem(admin, butter.id)).toMatchObject({ name: "Butter", active: false });
   });
 });
