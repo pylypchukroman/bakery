@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { cleanName, isUniqueViolation, nameKey } from "../catalog/names";
-import { getDb } from "../db/client";
+import { getDb, type Queryable } from "../db/client";
 import { dough } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { parsePositiveDecimal, trimDecimal } from "./decimals";
-import { namesOfUsers, whereUsed } from "./where-used";
+import { assertNotInRecipes } from "./where-used";
 
 /** A Dough: `yieldKg` is what one batch weighs, in kg, as exact decimal text ("2.4"). */
 export type Dough = { id: string; name: string; yieldKg: string; active: boolean };
@@ -29,7 +29,7 @@ export async function listDoughs(ctx: RequestContext): Promise<Dough[]> {
 
 export async function getDough(ctx: RequestContext, id: string): Promise<Dough> {
   requireRole(ctx, ...READ_ROLES);
-  const [row] = await getDb().select(columns).from(dough).where(own(ctx, id));
+  const [row] = await getDb().select(columns).from(dough).where(ownDough(ctx, id));
   if (!row) throw new NotFoundError("Dough");
   return shown(row);
 }
@@ -72,14 +72,12 @@ export async function setDoughYield(ctx: RequestContext, id: string, yieldKg: st
 /** Refused while any Recipe uses the Dough; the message names the Doughs and Products that do. */
 export async function deactivateDough(ctx: RequestContext, id: string): Promise<Dough> {
   requireRole(ctx, "org_admin");
-  const current = await getDough(ctx, id);
-  const users = await whereUsed(ctx, { componentKind: "dough", componentId: id });
-  if (users.doughs.length + users.products.length > 0) {
-    throw new ValidationError(
-      `${current.name} is used in the Recipes of ${namesOfUsers(users)}. Remove it from them before deactivating it.`,
-    );
-  }
-  return update(ctx, id, { active: false });
+  return getDb().transaction(async (tx) => {
+    const [current] = await tx.select({ name: dough.name }).from(dough).where(ownDough(ctx, id));
+    if (!current) throw new NotFoundError("Dough");
+    await assertNotInRecipes(tx, ctx, { componentKind: "dough", componentId: id, name: current.name });
+    return update(ctx, id, { active: false }, tx);
+  });
 }
 
 export async function reactivateDough(ctx: RequestContext, id: string): Promise<Dough> {
@@ -88,15 +86,15 @@ export async function reactivateDough(ctx: RequestContext, id: string): Promise<
 }
 
 /** The Dough with this id in the caller's Organization; another Organization's id matches nothing. */
-function own(ctx: RequestContext, id: string) {
+export function ownDough(ctx: RequestContext, id: string) {
   return and(eq(dough.id, id), eq(dough.organizationId, ctx.organizationId));
 }
 
-async function update(ctx: RequestContext, id: string, values: Partial<typeof dough.$inferInsert>) {
-  const [row] = await getDb()
+async function update(ctx: RequestContext, id: string, values: Partial<typeof dough.$inferInsert>, db: Queryable = getDb()) {
+  const [row] = await db
     .update(dough)
     .set({ ...values, updatedAt: new Date() })
-    .where(own(ctx, id))
+    .where(ownDough(ctx, id))
     .returning(columns);
   if (!row) throw new NotFoundError("Dough");
   return shown(row);

@@ -1,19 +1,8 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { getDb } from "../db/client";
+import type { Tx } from "../db/client";
 import { dough, recipeLine } from "../db/schema";
 import type { RequestContext } from "../request-context";
-
-type Db = ReturnType<typeof getDb>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-
-/**
- * Holds the Organization's Recipe graph still until the transaction ends, so two saves
- * can't each pass the cycle check and together make a loop.
- */
-export async function lockDoughGraph(tx: Tx, ctx: RequestContext) {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`recipe-graph:${ctx.organizationId}`}))`);
-}
 
 /**
  * The refusal for a Dough whose Recipe, with these Dough components in place of its

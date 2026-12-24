@@ -1,9 +1,13 @@
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { getDb } from "../db/client";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
 import { createStockItem, deactivateStockItem } from "../stock";
 import { createDough, deactivateDough, getDough, getDoughRecipe, listRecipeComponents, saveDoughRecipe, whereUsed } from ".";
+import { lockRecipeGraph } from "./graph-lock";
+import { replaceLines } from "./recipe-lines";
 
 async function bakery(): Promise<RequestContext> {
   const a = await createOrganizationWithAdmin({
@@ -359,3 +363,47 @@ describe("recipes: nested Doughs", () => {
     ]);
   });
 });
+
+describe("recipes: a deactivation racing a Recipe save", () => {
+  it("waits for a save in progress and then refuses, naming the Recipe that now uses the Stock Item", async () => {
+    const { admin, flour, dough } = await croissantKitchen();
+    let commit!: () => void;
+    const committed = new Promise<void>((resolve) => (commit = resolve));
+    let locked!: () => void;
+    const saving = new Promise<void>((resolve) => (locked = resolve));
+
+    // A save that has passed its checks under the lock but not yet committed.
+    const save = getDb().transaction(async (tx) => {
+      await lockRecipeGraph(tx, admin);
+      await replaceLines(tx, admin, { doughId: dough.id }, [
+        { componentKind: "stock_item", componentId: flour.id, quantity: "1" },
+      ]);
+      locked();
+      await committed;
+    });
+    await saving;
+
+    const deactivation = deactivateStockItem(admin, flour.id).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    await untilSomeoneWaitsForTheLock();
+    commit();
+    await save;
+
+    expect(await deactivation).toEqual(
+      new ValidationError("Flour is used in the Recipes of Croissant dough. Remove it from them before deactivating it."),
+    );
+  });
+});
+
+/** Resolves once another connection to this database is blocked on an advisory lock. */
+async function untilSomeoneWaitsForTheLock() {
+  for (;;) {
+    const rows = await getDb().execute(
+      sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and wait_event = 'advisory'`,
+    );
+    if (rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}

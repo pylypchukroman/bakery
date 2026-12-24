@@ -5,7 +5,8 @@ import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { trimDecimal } from "./decimals";
 import { parseYield, YIELD_PROBLEM } from "./doughs";
-import { cycleProblem, lockDoughGraph } from "./cycles";
+import { cycleProblem } from "./cycles";
+import { lockRecipeGraph } from "./graph-lock";
 import { checkLines, readLines, replaceLines } from "./recipe-lines";
 import type { RecipeLine, RecipeLineInput } from "./values";
 
@@ -39,8 +40,8 @@ export async function saveDoughRecipe(
   if (!owner) throw new NotFoundError("Dough");
 
   await db.transaction(async (tx) => {
-    // Checked under the lock, so the Dough graph the cycle check sees is the one saved into.
-    await lockDoughGraph(tx, ctx);
+    // Checked under the lock, so the Recipe graph the checks see is the one saved into.
+    await lockRecipeGraph(tx, ctx);
     const yieldKg = parseYield(input.yieldKg);
     const { lines, problems } = await checkLines(tx, ctx, { doughId }, input.lines);
     if (!yieldKg) problems.unshift(YIELD_PROBLEM);

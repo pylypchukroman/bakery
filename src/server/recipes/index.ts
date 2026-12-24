@@ -18,5 +18,5 @@ export {
   type RecipeLine,
   type RecipeLineInput,
 } from "./values";
-export { namesOfUsers, type RecipeUsers, whereUsed } from "./where-used";
+export { assertNotInRecipes, namesOfUsers, type RecipeUsers, whereUsed } from "./where-used";
 export { listRecipeComponents } from "./recipe-lines";
