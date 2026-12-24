@@ -2,7 +2,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActiveBadge } from "@/components/active-badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { RecipeTable } from "@/components/recipe-table";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
 import { getDough, getDoughRecipe, listRecipeComponents } from "@/server/recipes";
@@ -47,28 +47,7 @@ export default async function DoughPage({ params }: PageProps<"/doughs/[id]">) {
         />
       ) : (
         <>
-          {recipe.lines.length === 0 ? (
-            <p className="text-muted-foreground">No Recipe yet.</p>
-          ) : (
-            <Table className="w-fit">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Component</TableHead>
-                  <TableHead className="text-right">Quantity</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {recipe.lines.map((line) => (
-                  <TableRow key={`${line.componentKind}:${line.componentId}`}>
-                    <TableCell>{line.name}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {line.quantity} {line.entryUnit}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <RecipeTable lines={recipe.lines} />
           <p>
             <span className="text-muted-foreground">Batch yields</span>{" "}
             <span className="tabular-nums">{recipe.yieldKg} kg</span>

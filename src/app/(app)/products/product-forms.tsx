@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
 import { StatusText } from "@/components/status";
@@ -36,6 +37,9 @@ export function ProductRow({ product, aliases }: { product: Product; aliases: Pr
   return (
     <TableRow>
       <TableCell>
+        <Link href={`/products/${product.id}`} className="mb-1 block">
+          {product.name}
+        </Link>
         <form action={rename} className="flex gap-2">
           <input type="hidden" name="id" value={product.id} />
           <Input

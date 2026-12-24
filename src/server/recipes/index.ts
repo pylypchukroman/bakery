@@ -9,6 +9,7 @@ export {
   setDoughYield,
 } from "./doughs";
 export { type DoughRecipe, getDoughRecipe, saveDoughRecipe } from "./dough-recipes";
+export { getProductRecipe, type ProductRecipe, saveProductRecipe } from "./product-recipes";
 export {
   COMPONENT_KINDS,
   type ComponentKind,
