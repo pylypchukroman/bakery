@@ -59,11 +59,11 @@ A baked good the bakery sells to Customers, such as a sourdough loaf or a croiss
 _Avoid_: Item, SKU, good
 
 **Dough**:
-An intermediate the bakery mixes and then divides into Products, such as croissant dough or levain; a Dough may contain other Doughs.
+An intermediate the bakery mixes and then uses in Products, such as croissant dough, levain or almond cream; a Dough may contain other Doughs.
 _Avoid_: Base, batter, pre-ferment (for the general concept)
 
 **Recipe**:
-The quantities of Stock Items and Doughs needed to make one unit of a Product or a Dough.
+The quantities of Stock Items and Doughs for a batch of a Dough, with the weight the batch yields, or for one unit of a Product.
 _Avoid_: Formula, BOM
 
 **Production Buffer**:
