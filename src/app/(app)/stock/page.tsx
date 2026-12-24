@@ -85,7 +85,6 @@ function CountCells({ row }: { row: StockOnHandRow }) {
       </>
     );
   }
-  const negative = row.onHand?.startsWith("-");
   return (
     <>
       <TableCell>
@@ -94,8 +93,9 @@ function CountCells({ row }: { row: StockOnHandRow }) {
       <TableCell>
         {row.usedSince} {row.unit}
       </TableCell>
-      <TableCell className={negative ? "font-medium text-destructive" : "font-medium"}>
+      <TableCell className={row.negative ? "font-medium text-destructive" : "font-medium"}>
         {row.onHand} {row.unit}
+        {row.negative && " short"}
       </TableCell>
     </>
   );
@@ -109,7 +109,7 @@ function MissingRecipes({ products, doughs }: { products: number; doughs: string
     doughs.length > 0 && `${doughs.length === 1 ? "this Dough has" : "these Doughs have"} no Recipe lines: ${doughs.join(", ")}`,
   ].filter(Boolean);
   return (
-    <StatusText tone="error" role="status">
+    <StatusText tone="warning" role="status">
       {parts.join("; ")}. Their Orders don&apos;t use up any stock here.
     </StatusText>
   );

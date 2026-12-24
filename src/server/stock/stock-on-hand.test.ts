@@ -95,7 +95,7 @@ describe("stock: Stock on Hand today", () => {
     ]);
   });
 
-  it("shows a negative balance when usage is more than the last count", async () => {
+  it("shows a negative Stock on Hand when usage is more than the last count", async () => {
     const admin = await bakery();
     const { butter, croissant, cafe } = await croissants(admin);
     await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "1" }] });
@@ -104,7 +104,32 @@ describe("stock: Stock on Hand today", () => {
     expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
       usedSince: "2",
       onHand: "-1",
+      negative: true,
     });
+  });
+
+  it("never rounds a shortage up to zero: a shortage smaller than the display shows as -0 and is still negative", async () => {
+    const admin = await bakery();
+    const vanilla = await createStockItem(admin, { name: "Vanilla", kind: "ingredient", unit: "kg" });
+    const custard = await createProduct(admin, { name: "Custard tart" });
+    await saveProductRecipe(admin, custard.id, { lines: [stock(vanilla.id, "0.1")] }); // 0.0001 kg each
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: vanilla.id, quantity: "0.001" }] });
+    await order(admin, cafe.id, day(0), custard.id, 11); // 0.0011 kg used: 0.0001 kg short
+
+    expect((await listStockOnHand(admin)).items[0]).toMatchObject({ usedSince: "0.001", onHand: "-0", negative: true });
+  });
+
+  it("last count − used since always equals on hand as shown", async () => {
+    const admin = await bakery();
+    const vanilla = await createStockItem(admin, { name: "Vanilla", kind: "ingredient", unit: "kg" });
+    const custard = await createProduct(admin, { name: "Custard tart" });
+    await saveProductRecipe(admin, custard.id, { lines: [stock(vanilla.id, "0.5")] }); // 0.0005 kg each
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: vanilla.id, quantity: "10" }] });
+    await order(admin, cafe.id, day(0), custard.id, 1); // 0.0005 kg used
+
+    expect((await listStockOnHand(admin)).items[0]).toMatchObject({ usedSince: "0.001", onHand: "9.999", negative: false });
   });
 
   it("expands nested Doughs, scaling each by its own yield", async () => {
@@ -145,6 +170,24 @@ describe("stock: Stock on Hand today", () => {
     expect(result.productsWithoutRecipe).toBe(2);
     expect(result.doughsWithoutLines).toEqual(["Almond cream"]);
     expect(result.items.find((i) => i.name === "Butter")).toMatchObject({ usedSince: "0", onHand: "10" });
+  });
+
+  it("a Product using a Dough with no lines still charges its other lines; that Dough is named", async () => {
+    const admin = await bakery();
+    const { butter, bags, cafe } = await croissants(admin);
+    const cream = await createDough(admin, { name: "Almond cream", yieldKg: "1" });
+    const tart = await createProduct(admin, { name: "Almond tart" });
+    await saveProductRecipe(admin, tart.id, { lines: [doughLine(cream.id, "50"), stock(bags.id, "1")] });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }, { stockItemId: bags.id, quantity: "100" }] });
+    await order(admin, cafe.id, day(0), tart.id, 20);
+
+    const result = await listStockOnHand(admin);
+    expect(result.items.map((i) => [i.name, i.usedSince, i.onHand])).toEqual([
+      ["Bags", "20", "80"],
+      ["Butter", "0", "10"],
+      ["Flour", null, null],
+    ]);
+    expect(result.doughsWithoutLines).toEqual(["Almond cream"]);
   });
 
   it("follows Order edits and deletes and Recipe changes on the next read; nothing is stored", async () => {

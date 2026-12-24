@@ -9,10 +9,7 @@ import { stockCount, stockCountLine, stockItem } from "../db/schema";
 import { ROLES, type Role } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
 import { plainDecimal } from "./decimals";
-import type { StockUnit } from "./values";
-
-/** Decimals a counted quantity may have, by unit. */
-const COUNT_DECIMALS: Record<StockUnit, number> = { kg: 3, l: 3, each: 2 };
+import { UNIT_DECIMALS, type StockUnit } from "./values";
 
 /** A Stock Item's most recent counted quantity, and the date of that Stock Count. */
 export type LatestCount = { stockItemId: string; name: string; unit: StockUnit; quantity: string; date: string };
@@ -145,7 +142,7 @@ async function checkedLines(ctx: RequestContext, tx: Queryable, countId: string,
     if (!item.active && !alreadyCounted.has(item.id)) {
       throw new ValidationError(`${item.name} is inactive and can't be counted.`);
     }
-    const places = COUNT_DECIMALS[item.unit];
+    const places = UNIT_DECIMALS[item.unit];
     const quantity = parseCountQuantity(line.quantity, places);
     if (quantity === null) {
       throw new ValidationError(

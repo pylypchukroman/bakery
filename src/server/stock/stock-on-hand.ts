@@ -1,17 +1,23 @@
 import { sql } from "drizzle-orm";
 import { todayIn } from "../dates";
 import { getDb } from "../db/client";
+import { dough, order, orderLine, product, recipeLine, stockCount, stockCountLine, stockItem } from "../db/schema";
 import { getOrganization } from "../organizations";
 import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
 import { plainDecimal } from "./decimals";
-import type { StockItemKind, StockUnit } from "./values";
+import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 
 // Stock on Hand today, calculated on every read and never stored (ADR-0004): a Stock Item's
-// latest Stock Count minus its usage since. Until the Production Plan exists, usage is the
-// Orders delivered after that count's date and up to today, multiplied through Recipes:
-// a Product Recipe is per unit; a Dough Recipe is a batch, so each of its lines counts
-// line ÷ yield per kg of Dough used. All arithmetic is exact (Postgres numeric).
+// latest Stock Count (dated up to today) minus its usage since. Until the Production Plan exists,
+// usage is the Orders delivered after that count's date and up to today, multiplied through
+// Recipes: a Product Recipe is per unit; a Dough Recipe is a batch, so each of its lines counts
+// line ÷ yield per kg of Dough used.
+//
+// The sums run in Postgres numeric. Dividing by a yield can give a repeating decimal, which
+// Postgres carries to at least 16 significant digits; "used since" is then rounded once to the
+// unit's display decimals and "on hand" is the count minus that rounded figure, so the three
+// numbers on screen always add up. Whether the Stock Item is short is decided before rounding.
 
 export type StockOnHandRow = {
   stockItemId: string;
@@ -21,10 +27,12 @@ export type StockOnHandRow = {
   active: boolean;
   /** The latest Stock Count of this item, or null if it has never been counted. */
   lastCount: { quantity: string; date: string } | null;
-  /** Usage charged since the latest count; null when never counted. */
+  /** Usage charged since the latest count, rounded to the unit's decimals; null when never counted. */
   usedSince: string | null;
-  /** Latest count − usage since, possibly negative; null when never counted. */
+  /** Latest count − used since; "-0" for a shortage too small to show; null when never counted. */
   onHand: string | null;
+  /** True when usage is more than the latest count, however little. */
+  negative: boolean;
 };
 
 export type StockOnHand = {
@@ -35,7 +43,10 @@ export type StockOnHand = {
   doughsWithoutLines: string[];
 };
 
-/** Deepest Dough nesting followed; saves refuse cycles, so this only guards against bad data. */
+/**
+ * Deepest Dough nesting followed. Saving a Recipe refuses cycles, so real Recipes never get near
+ * this; it only stops a runaway query on corrupted data, where deeper lines would go uncharged.
+ */
 const MAX_DOUGH_DEPTH = 32;
 
 /** Every Stock Item of the Organization, by name, with today's Stock on Hand. Every role may see it. */
@@ -44,6 +55,10 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
   const org = ctx.organizationId;
   const today = todayIn((await getOrganization(ctx)).timezone);
   const db = getDb();
+  const decimals = sql`case ${stockItem.unit} ${sql.join(
+    Object.entries(UNIT_DECIMALS).map(([unit, places]) => sql`when ${unit}::stock_unit then ${places}::int`),
+    sql` `,
+  )} end`;
 
   const rows = await db.execute<{
     id: string;
@@ -54,18 +69,19 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
     count_quantity: string | null;
     count_date: string | null;
     used: string | null;
-    on_hand: string | null;
+    short: boolean | null;
   }>(sql`
     with recursive expand(product_id, dough_id, stock_item_id, factor, depth) as (
-      select rl.product_id, rl.component_dough_id, rl.component_stock_item_id, rl.quantity::numeric, 0
-      from recipe_line rl
-      where rl.organization_id = ${org} and rl.product_id is not null
+      select ${recipeLine.productId}, ${recipeLine.componentDoughId}, ${recipeLine.componentStockItemId},
+             ${recipeLine.quantity}::numeric, 0
+      from ${recipeLine}
+      where ${recipeLine.organizationId} = ${org} and ${recipeLine.productId} is not null
       union all
-      select e.product_id, rl.component_dough_id, rl.component_stock_item_id,
-             e.factor * rl.quantity / d.yield_kg, e.depth + 1
+      select e.product_id, ${recipeLine.componentDoughId}, ${recipeLine.componentStockItemId},
+             e.factor * ${recipeLine.quantity} / ${dough.yieldKg}, e.depth + 1
       from expand e
-      join dough d on d.id = e.dough_id
-      join recipe_line rl on rl.dough_id = e.dough_id
+      join ${dough} on ${dough.id} = e.dough_id and ${dough.organizationId} = ${org}
+      join ${recipeLine} on ${recipeLine.doughId} = e.dough_id and ${recipeLine.organizationId} = ${org}
       where e.depth < ${MAX_DOUGH_DEPTH}
     ),
     per_unit as (
@@ -74,60 +90,93 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
       group by product_id, stock_item_id
     ),
     latest as (
-      select distinct on (l.stock_item_id) l.stock_item_id, l.quantity, c.date
-      from stock_count_line l
-      join stock_count c on c.id = l.stock_count_id
-      where l.organization_id = ${org}
-      order by l.stock_item_id, c.date desc
+      select distinct on (${stockCountLine.stockItemId})
+             ${stockCountLine.stockItemId} as stock_item_id, ${stockCountLine.quantity} as quantity, ${stockCount.date} as date
+      from ${stockCountLine}
+      join ${stockCount} on ${stockCount.id} = ${stockCountLine.stockCountId} and ${stockCount.organizationId} = ${org}
+      where ${stockCountLine.organizationId} = ${org} and ${stockCount.date} <= ${today}
+      order by ${stockCountLine.stockItemId}, ${stockCount.date} desc
     ),
     used as (
-      select pu.stock_item_id, sum(ol.quantity * pu.per_unit) as used
+      select pu.stock_item_id, sum(${orderLine.quantity} * pu.per_unit) as used
       from latest la
       join per_unit pu on pu.stock_item_id = la.stock_item_id
-      join order_line ol on ol.product_id = pu.product_id
-      join "order" o on o.id = ol.order_id
-      where o.organization_id = ${org} and o.delivery_date > la.date and o.delivery_date <= ${today}
+      join ${orderLine} on ${orderLine.productId} = pu.product_id and ${orderLine.organizationId} = ${org}
+      join ${order} on ${order.id} = ${orderLine.orderId} and ${order.organizationId} = ${org}
+      where ${order.deliveryDate} > la.date and ${order.deliveryDate} <= ${today}
       group by pu.stock_item_id
     )
-    select si.id, si.name, si.kind, si.unit, si.active,
+    select ${stockItem.id} as id, ${stockItem.name} as name, ${stockItem.kind} as kind,
+           ${stockItem.unit} as unit, ${stockItem.active} as active,
            la.quantity::text as count_quantity,
            la.date::text as count_date,
            case when la.stock_item_id is null then null
-                else round(coalesce(u.used, 0), case si.unit when 'each' then 2 else 3 end)::text end as used,
+                else round(coalesce(u.used, 0), ${decimals})::text end as used,
            case when la.stock_item_id is null then null
-                else round(la.quantity - coalesce(u.used, 0), case si.unit when 'each' then 2 else 3 end)::text end as on_hand
-    from stock_item si
-    left join latest la on la.stock_item_id = si.id
-    left join used u on u.stock_item_id = si.id
-    where si.organization_id = ${org}
-    order by si.name_key
+                else coalesce(u.used, 0) > la.quantity end as short
+    from ${stockItem}
+    left join latest la on la.stock_item_id = ${stockItem.id}
+    left join used u on u.stock_item_id = ${stockItem.id}
+    where ${stockItem.organizationId} = ${org}
+    order by ${stockItem.nameKey}
   `);
 
   const [missing] = await db.execute<{ products: number; doughs: string[] | null }>(sql`
     select
-      (select count(*)::int from product p
-        where p.organization_id = ${org} and p.active
-          and not exists (select 1 from recipe_line rl where rl.product_id = p.id)) as products,
-      (select array_agg(d.name order by d.name_key) from dough d
-        where d.organization_id = ${org} and d.active
-          and not exists (select 1 from recipe_line rl where rl.dough_id = d.id)) as doughs
+      (select count(*)::int from ${product}
+        where ${product.organizationId} = ${org} and ${product.active}
+          and not exists (select 1 from ${recipeLine}
+                          where ${recipeLine.productId} = ${product.id} and ${recipeLine.organizationId} = ${org})) as products,
+      (select array_agg(${dough.name} order by ${dough.nameKey}) from ${dough}
+        where ${dough.organizationId} = ${org} and ${dough.active}
+          and not exists (select 1 from ${recipeLine}
+                          where ${recipeLine.doughId} = ${dough.id} and ${recipeLine.organizationId} = ${org})) as doughs
   `);
 
   return {
-    items: rows.map((row) => ({
-      stockItemId: row.id,
-      name: row.name,
-      kind: row.kind,
-      unit: row.unit,
-      active: row.active,
-      lastCount:
-        row.count_quantity === null || row.count_date === null
-          ? null
-          : { quantity: plainDecimal(row.count_quantity), date: row.count_date },
-      usedSince: row.used === null ? null : plainDecimal(row.used),
-      onHand: row.on_hand === null ? null : plainDecimal(row.on_hand),
-    })),
+    items: rows.map((row) => toRow(row)),
     productsWithoutRecipe: missing?.products ?? 0,
     doughsWithoutLines: missing?.doughs ?? [],
   };
+}
+
+function toRow(row: {
+  id: string;
+  name: string;
+  kind: StockItemKind;
+  unit: StockUnit;
+  active: boolean;
+  count_quantity: string | null;
+  count_date: string | null;
+  used: string | null;
+  short: boolean | null;
+}): StockOnHandRow {
+  const base = { stockItemId: row.id, name: row.name, kind: row.kind, unit: row.unit, active: row.active };
+  if (row.count_quantity === null || row.count_date === null || row.used === null) {
+    return { ...base, lastCount: null, usedSince: null, onHand: null, negative: false };
+  }
+  const negative = row.short === true;
+  const onHand = plainDecimal(subtract(row.count_quantity, row.used));
+  return {
+    ...base,
+    lastCount: { quantity: plainDecimal(row.count_quantity), date: row.count_date },
+    usedSince: plainDecimal(row.used),
+    onHand: negative && onHand === "0" ? "-0" : onHand,
+    negative,
+  };
+}
+
+/** a − b for decimal text, exactly: scaled to whole numbers with BigInt. */
+function subtract(a: string, b: string): string {
+  const places = Math.max(fractionDigits(a), fractionDigits(b));
+  const scaled = (value: string) => BigInt(value.replace(".", "") + "0".repeat(places - fractionDigits(value)));
+  const difference = scaled(a) - scaled(b);
+  const sign = difference < BigInt(0) ? "-" : "";
+  const digits = (difference < BigInt(0) ? -difference : difference).toString().padStart(places + 1, "0");
+  return places === 0 ? sign + digits : `${sign}${digits.slice(0, -places)}.${digits.slice(-places)}`;
+}
+
+function fractionDigits(value: string): number {
+  const point = value.indexOf(".");
+  return point === -1 ? 0 : value.length - point - 1;
 }
