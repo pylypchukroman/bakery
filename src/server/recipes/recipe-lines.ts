@@ -36,10 +36,11 @@ export const COMPONENT_COLUMNS = {
   prep: recipeLine.componentPrepId,
 } satisfies Record<ComponentKind, unknown>;
 
+/**
+ * The entry unit for a component kept in this base unit: a Stock Item's unit, or a Prep's
+ * yield unit. A line is typed in the entry unit and stored in the base unit.
+ */
 const ENTRY_UNITS: Record<StockUnit, EntryUnit> = { kg: "g", l: "ml", each: "each" };
-
-/** Preps are weighed: a Prep line is typed in g and stored in kg. */
-const PREP_ENTRY_UNIT: EntryUnit = "g";
 
 /** How far the point moves from entry unit to base unit: g and ml are thousandths of kg and l. */
 const TO_BASE: Record<EntryUnit, number> = { g: -3, ml: -3, each: 0 };
@@ -67,7 +68,7 @@ export async function listRecipeComponents(
       .where(and(eq(stockItem.organizationId, ctx.organizationId), eq(stockItem.active, true)))
       .orderBy(asc(stockItem.nameKey)),
     db
-      .select({ componentId: prep.id, name: prep.name })
+      .select({ componentId: prep.id, name: prep.name, unit: prep.yieldUnit })
       .from(prep)
       .where(
         and(
@@ -80,7 +81,7 @@ export async function listRecipeComponents(
   ]);
   return [
     ...stockRows.map(({ unit, ...row }) => ({ componentKind: "stock_item" as const, ...row, entryUnit: ENTRY_UNITS[unit] })),
-    ...prepRows.map((row) => ({ componentKind: "prep" as const, ...row, entryUnit: PREP_ENTRY_UNIT })),
+    ...prepRows.map(({ unit, ...row }) => ({ componentKind: "prep" as const, ...row, entryUnit: ENTRY_UNITS[unit] })),
   ];
 }
 
@@ -98,6 +99,7 @@ export async function readLines(db: Queryable, owner: RecipeOwner): Promise<Reci
       unit: stockItem.unit,
       prepId: componentPrep.id,
       prepName: componentPrep.name,
+      prepUnit: componentPrep.yieldUnit,
       quantity: recipeLine.quantity,
     })
     .from(recipeLine)
@@ -110,8 +112,13 @@ export async function readLines(db: Queryable, owner: RecipeOwner): Promise<Reci
       ...component,
       quantity: shiftDecimal(trimDecimal(row.quantity), -TO_BASE[component.entryUnit]),
     });
-    if (row.prepId !== null && row.prepName !== null) {
-      return shown({ componentKind: "prep", componentId: row.prepId, name: row.prepName, entryUnit: PREP_ENTRY_UNIT });
+    if (row.prepId !== null && row.prepName !== null && row.prepUnit !== null) {
+      return shown({
+        componentKind: "prep",
+        componentId: row.prepId,
+        name: row.prepName,
+        entryUnit: ENTRY_UNITS[row.prepUnit],
+      });
     }
     if (row.stockItemId !== null && row.stockItemName !== null && row.unit !== null) {
       return shown({
@@ -206,13 +213,13 @@ async function loadComponents(db: Queryable, ctx: RequestContext, inputs: Recipe
     prepIds.length === 0
       ? []
       : db
-          .select({ componentId: prep.id, name: prep.name, active: prep.active })
+          .select({ componentId: prep.id, name: prep.name, unit: prep.yieldUnit, active: prep.active })
           .from(prep)
           .where(and(eq(prep.organizationId, ctx.organizationId), inArray(prep.id, prepIds))),
   ]);
   const components: Component[] = [
     ...stockRows.map(({ unit, ...row }) => ({ componentKind: "stock_item" as const, entryUnit: ENTRY_UNITS[unit], ...row })),
-    ...prepRows.map((row) => ({ componentKind: "prep" as const, entryUnit: PREP_ENTRY_UNIT, ...row })),
+    ...prepRows.map(({ unit, ...row }) => ({ componentKind: "prep" as const, entryUnit: ENTRY_UNITS[unit], ...row })),
   ];
   return new Map(components.map((c) => [componentKey(c), c]));
 }

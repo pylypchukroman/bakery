@@ -4,13 +4,13 @@ import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { trimDecimal } from "./decimals";
 import { READ_ROLES } from "./access";
-import { ownPrep, parseYield, YIELD_PROBLEM } from "./preps";
+import { ownPrep, parseYield, yieldProblem } from "./preps";
 import { cycleProblem } from "./cycles";
 import { lockRecipeGraph } from "./graph-lock";
 import { checkLines, readLines, replaceLines } from "./recipe-lines";
 import type { RecipeLine, RecipeLineInput } from "./values";
 
-/** A Prep's Recipe: one batch as it's mixed, and the weight in kg that batch yields. No lines: "No Recipe yet". */
+/** A Prep's Recipe: one batch as it's mixed, and how much it yields in the Prep's yield unit. No lines: "No Recipe yet". */
 export type PrepRecipe = { yieldQuantity: string; lines: RecipeLine[] };
 
 export async function getPrepRecipe(ctx: RequestContext, prepId: string): Promise<PrepRecipe> {
@@ -34,15 +34,15 @@ export async function savePrepRecipe(
 ): Promise<PrepRecipe> {
   requireRole(ctx, "org_admin");
   const db = getDb();
-  const [owner] = await db.select({ id: prep.id }).from(prep).where(ownPrep(ctx, prepId));
+  const [owner] = await db.select({ yieldUnit: prep.yieldUnit }).from(prep).where(ownPrep(ctx, prepId));
   if (!owner) throw new NotFoundError("Prep");
 
   await db.transaction(async (tx) => {
     // Checked under the lock, so the Recipe graph the checks see is the one saved into.
     await lockRecipeGraph(tx, ctx);
-    const yieldQuantity = parseYield(input.yieldQuantity);
+    const yieldQuantity = parseYield(input.yieldQuantity, owner.yieldUnit);
     const { lines, problems } = await checkLines(tx, ctx, { prepId }, input.lines);
-    if (!yieldQuantity) problems.unshift(YIELD_PROBLEM);
+    if (!yieldQuantity) problems.unshift(yieldProblem(owner.yieldUnit));
     // Every submitted Prep line counts, even one with a bad quantity, so a loop is listed with the other problems.
     const prepIds = input.lines.filter((line) => line.componentKind === "prep").map((line) => line.componentId);
     const loop = await cycleProblem(tx, ctx, prepId, prepIds);

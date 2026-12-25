@@ -24,7 +24,7 @@ export function parseComponentKey(key: string): { componentKind: string; compone
   return { componentKind, componentId };
 }
 
-/** The unit a line is typed and shown in: g for kg Stock Items and Preps, ml for l, each for each. */
+/** The unit a line is typed and shown in: g for a kg Stock Item or Prep yield, ml for l, each for each. */
 export type EntryUnit = "g" | "ml" | "each";
 
 /** One line of a Recipe as shown: its quantity is the text entered, in `entryUnit`. */

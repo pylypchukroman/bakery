@@ -101,6 +101,58 @@ describe("recipes: Prep yields", () => {
   );
 });
 
+describe("recipes: Prep yield units", () => {
+  it("creates Preps yielding kg, l and each, reading back each yield in its own unit", async () => {
+    const admin = await bakery();
+    const dough = await createPrep(admin, { name: "Croissant dough", yieldQuantity: "2.4", yieldUnit: "kg" });
+    const sauce = await createPrep(admin, { name: "Caramel sauce", yieldQuantity: "3", yieldUnit: "l" });
+    const shells = await createPrep(admin, { name: "Tart shells", yieldQuantity: "24", yieldUnit: "each" });
+
+    expect(await getPrep(admin, dough.id)).toMatchObject({ yieldQuantity: "2.4", yieldUnit: "kg" });
+    expect(await getPrep(admin, sauce.id)).toMatchObject({ yieldQuantity: "3", yieldUnit: "l" });
+    expect(await getPrep(admin, shells.id)).toMatchObject({ yieldQuantity: "24", yieldUnit: "each" });
+  });
+
+  it("checks a yield against its own unit: 3 decimals for kg and l, 2 for each", async () => {
+    const admin = await bakery();
+    const sauce = await createPrep(admin, { name: "Caramel sauce", yieldQuantity: "2.125", yieldUnit: "l" });
+    const shells = await createPrep(admin, { name: "Tart shells", yieldQuantity: "24.5", yieldUnit: "each" });
+    const litres = "A Prep's yield is a volume in l greater than 0, with at most 3 decimals.";
+    const pieces = "A Prep's yield is a number of pieces greater than 0, with at most 2 decimals.";
+
+    expect(sauce.yieldQuantity).toBe("2.125");
+    expect((await setPrepYield(admin, shells.id, "12.25")).yieldQuantity).toBe("12.25");
+    await expect(setPrepYield(admin, sauce.id, "1.2345")).rejects.toThrow(new ValidationError(litres));
+    await expect(setPrepYield(admin, shells.id, "0.125")).rejects.toThrow(new ValidationError(pieces));
+    await expect(setPrepYield(admin, shells.id, "0")).rejects.toThrow(new ValidationError(pieces));
+    await expect(createPrep(admin, { name: "Pastry cream", yieldQuantity: "1.255", yieldUnit: "each" })).rejects.toThrow(
+      new ValidationError(pieces),
+    );
+    expect((await getPrep(admin, shells.id)).yieldQuantity).toBe("12.25");
+    expect((await listPreps(admin)).map((p) => p.name)).toEqual(["Caramel sauce", "Tart shells"]);
+  });
+
+  it("keeps the yield unit when the yield quantity, name or status changes", async () => {
+    const admin = await bakery();
+    const sauce = await createPrep(admin, { name: "Caramel sauce", yieldQuantity: "3", yieldUnit: "l" });
+
+    await setPrepYield(admin, sauce.id, "2.5");
+    await renamePrep(admin, sauce.id, "Salted caramel sauce");
+    await deactivatePrep(admin, sauce.id);
+
+    expect(await reactivatePrep(admin, sauce.id)).toMatchObject({ yieldQuantity: "2.5", yieldUnit: "l" });
+  });
+
+  it("refuses a yield unit other than kg, l or each and saves nothing", async () => {
+    const admin = await bakery();
+
+    await expect(createPrep(admin, { name: "Caramel sauce", yieldQuantity: "3", yieldUnit: "ml" })).rejects.toThrow(
+      new ValidationError("A Prep's batch yields kg, l or each."),
+    );
+    expect(await listPreps(admin)).toEqual([]);
+  });
+});
+
 describe("recipes: Prep names", () => {
   it("refuses a second Prep whose name matches ignoring case and surrounding spaces, active or not", async () => {
     const admin = await bakery();

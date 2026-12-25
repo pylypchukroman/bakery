@@ -7,8 +7,10 @@ import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Prep } from "@/server/recipes";
+import { STOCK_UNITS } from "@/server/stock/values";
 import { createPrepAction, renamePrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
 
 export function CreatePrepForm() {
@@ -19,8 +21,18 @@ export function CreatePrepForm() {
         New Prep <Input name="name" required className="w-56" />
       </Label>
       <Label>
-        Batch yields (kg)
+        Batch yields
         <Input name="yieldQuantity" required inputMode="decimal" className="w-28" />
+      </Label>
+      <Label>
+        Yield unit
+        <NativeSelect name="yieldUnit" defaultValue="kg">
+          {STOCK_UNITS.map((unit) => (
+            <NativeSelectOption key={unit} value={unit}>
+              {unit}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
       </Label>
       <Button type="submit" disabled={pending}>
         Add
@@ -30,6 +42,7 @@ export function CreatePrepForm() {
           {error}
         </StatusText>
       )}
+      <p className="basis-full text-muted-foreground">The yield unit can&apos;t be changed once the Prep exists.</p>
     </form>
   );
 }
@@ -50,16 +63,17 @@ export function PrepRow({ prep }: { prep: Prep }) {
         )}
       </TableCell>
       <TableCell>
-        <form action={setYield} className="flex gap-2">
+        <form action={setYield} className="flex items-center gap-2">
           <input type="hidden" name="id" value={prep.id} />
           <Input
             name="yieldQuantity"
             defaultValue={prep.yieldQuantity}
-            aria-label={`Batch yield of ${prep.name} in kg`}
+            aria-label={`Batch yield of ${prep.name} in ${prep.yieldUnit}`}
             required
             inputMode="decimal"
             className="w-28"
           />
+          <span>{prep.yieldUnit}</span>
           <Button type="submit" variant="outline" disabled={settingYield}>
             Set
           </Button>

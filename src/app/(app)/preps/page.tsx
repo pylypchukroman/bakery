@@ -28,7 +28,7 @@ export default async function PrepsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
-              <TableHead>Batch yields (kg)</TableHead>
+              <TableHead>Batch yields</TableHead>
               <TableHead>Status</TableHead>
               {canEdit && (
                 <TableHead>
@@ -46,7 +46,9 @@ export default async function PrepsPage() {
                   <TableCell>
                     <Link href={`/preps/${prep.id}`}>{prep.name}</Link>
                   </TableCell>
-                  <TableCell className="tabular-nums">{prep.yieldQuantity}</TableCell>
+                  <TableCell className="tabular-nums">
+                    {prep.yieldQuantity} {prep.yieldUnit}
+                  </TableCell>
                   <TableCell>
                     <ActiveBadge active={prep.active} />
                   </TableCell>

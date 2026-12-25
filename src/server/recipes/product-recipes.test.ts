@@ -173,6 +173,71 @@ describe("recipes: deactivating a component used in a Product Recipe", () => {
   });
 });
 
+describe("recipes: Preps yielding litres and pieces", () => {
+  /** Caramel sauce yields 3 l; tart shells come 24 to a batch. */
+  async function tartCounter() {
+    const { admin, croissant, prep } = await croissantCounter();
+    const sauce = await createPrep(admin, { name: "Caramel sauce", yieldQuantity: "3", yieldUnit: "l" });
+    const shells = await createPrep(admin, { name: "Tart shells", yieldQuantity: "24", yieldUnit: "each" });
+    const tart = await createProduct(admin, { name: "Caramel tart" });
+    return { admin, croissant, prep, sauce, shells, tart };
+  }
+
+  it("uses an l Prep in ml and an each Prep in each, reading the lines back as entered", async () => {
+    const { admin, prep, sauce, shells, tart } = await tartCounter();
+
+    await saveProductRecipe(admin, tart.id, {
+      lines: [prepLine(sauce.id, "50"), prepLine(shells.id, "0.5"), prepLine(prep.id, "12.5")],
+    });
+
+    expect(await getProductRecipe(admin, tart.id)).toEqual({
+      lines: [
+        { componentKind: "prep", componentId: sauce.id, name: "Caramel sauce", entryUnit: "ml", quantity: "50" },
+        { componentKind: "prep", componentId: shells.id, name: "Tart shells", entryUnit: "each", quantity: "0.5" },
+        { componentKind: "prep", componentId: prep.id, name: "Croissant dough", entryUnit: "g", quantity: "12.5" },
+      ],
+    });
+  });
+
+  it("refuses an each Prep line with 3 decimals and an ml line with 2, saying how to fix them, and saves nothing", async () => {
+    const { admin, sauce, shells, tart } = await tartCounter();
+
+    expect(
+      await problemsOf(
+        saveProductRecipe(admin, tart.id, { lines: [prepLine(shells.id, "0.333"), prepLine(sauce.id, "50.25")] }),
+      ),
+    ).toEqual([
+      "Tart shells: the quantity is a number greater than 0, with at most 2 decimals.",
+      "Caramel sauce: the quantity is a number of ml greater than 0, with at most 1 decimal.",
+    ]);
+    expect((await getProductRecipe(admin, tart.id)).lines).toEqual([]);
+  });
+
+  it("offers each Prep in the unit it's used in: g for kg, ml for l, each for each", async () => {
+    const { admin, prep, sauce, shells } = await tartCounter();
+
+    expect((await listRecipeComponents(admin)).filter((c) => c.componentKind === "prep")).toEqual([
+      { componentKind: "prep", componentId: sauce.id, name: "Caramel sauce", entryUnit: "ml" },
+      { componentKind: "prep", componentId: prep.id, name: "Croissant dough", entryUnit: "g" },
+      { componentKind: "prep", componentId: shells.id, name: "Tart shells", entryUnit: "each" },
+    ]);
+  });
+
+  it("a Prep's own Recipe can use a litre Prep in ml and keeps a piece yield to 2 decimals", async () => {
+    const { admin, sauce, shells } = await tartCounter();
+
+    const saved = await savePrepRecipe(admin, shells.id, { yieldQuantity: "24", lines: [prepLine(sauce.id, "120")] });
+    expect(saved).toEqual({
+      yieldQuantity: "24",
+      lines: [{ componentKind: "prep", componentId: sauce.id, name: "Caramel sauce", entryUnit: "ml", quantity: "120" }],
+    });
+    expect(await problemsOf(savePrepRecipe(admin, shells.id, { yieldQuantity: "23.125", lines: [] }))).toEqual([
+      "A Prep's yield is a number of pieces greater than 0, with at most 2 decimals.",
+    ]);
+    expect(await getPrep(admin, shells.id)).toMatchObject({ yieldQuantity: "24", yieldUnit: "each" });
+  });
+});
+
 describe("recipes: components for a Product Recipe", () => {
   it("offers active Stock Items, Packaging included, then active Preps, each with its entry unit", async () => {
     const { admin, prep, butter, syrup, bag, eggs } = await croissantCounter();

@@ -31,7 +31,7 @@ async function run(operation: (ctx: RequestContext) => Promise<unknown>): Promis
   return null;
 }
 
-const created = z.object({ name: z.string(), yieldQuantity: z.string() });
+const created = z.object({ name: z.string(), yieldQuantity: z.string(), yieldUnit: z.string() });
 const renamed = z.object({ id: z.string(), name: z.string() });
 const yieldSet = z.object({ id: z.string(), yieldQuantity: z.string() });
 const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
