@@ -7,17 +7,20 @@ import { ProblemList } from "@/components/problem-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { RecipeComponent, RecipeLine } from "@/server/recipes/values";
+import type { StockUnit } from "@/server/stock/values";
 import { savePrepRecipeAction } from "../actions";
 
 /** One form for a Prep's yield and all its Recipe lines, saved with one Save. */
 export function PrepRecipeForm({
   prepId,
   yieldQuantity,
+  yieldUnit,
   lines,
   components,
 }: {
   prepId: string;
   yieldQuantity: string;
+  yieldUnit: StockUnit;
   lines: RecipeLine[];
   components: RecipeComponent[];
 }) {
@@ -28,7 +31,7 @@ export function PrepRecipeForm({
       <input type="hidden" name="id" value={prepId} />
       <ProblemList problems={problems} />
       <RecipeLinesField lines={lines} components={components} />
-      <Field label="Batch yields (kg)">
+      <Field label={`Batch yields (${yieldUnit})`}>
         <Input name="yieldQuantity" defaultValue={yieldQuantity} required inputMode="decimal" className="w-28 tabular-nums" />
       </Field>
       <Button type="submit" disabled={pending}>

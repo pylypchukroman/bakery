@@ -7,7 +7,7 @@ import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { parsePositiveDecimal, trimDecimal } from "./decimals";
 import { READ_ROLES } from "./access";
-import type { StockUnit } from "../stock/values";
+import { isStockUnit, type StockUnit, UNIT_DECIMALS } from "../stock/values";
 import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "./values";
 import { assertNotInRecipes } from "./where-used";
 
@@ -51,20 +51,24 @@ export async function getPrep(ctx: RequestContext, id: string): Promise<Prep> {
   return shown(row);
 }
 
-/** `type` defaults to dough when left out. */
+/**
+ * The yield unit is chosen here and never changes, like a Stock Item's unit: Recipe lines
+ * using the Prep are stored in it. Left out, the type is dough and the yield unit kg.
+ */
 export async function createPrep(
   ctx: RequestContext,
-  input: { name: string; type?: string; yieldQuantity: string },
+  input: { name: string; type?: string; yieldQuantity: string; yieldUnit?: string },
 ): Promise<Prep> {
   requireRole(ctx, "org_admin");
   const name = validName(input.name);
   const type = validType(input.type ?? "dough");
-  const yieldQuantity = validYield(input.yieldQuantity);
+  const yieldUnit = validYieldUnit(input.yieldUnit ?? "kg");
+  const yieldQuantity = validYield(input.yieldQuantity, yieldUnit);
   await assertNameFree(ctx, name);
   try {
     const [row] = await getDb()
       .insert(prep)
-      .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name), type, yieldQuantity })
+      .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name), type, yieldQuantity, yieldUnit })
       .returning(columns);
     return shown(row);
   } catch (error) {
@@ -91,10 +95,11 @@ export async function setPrepType(ctx: RequestContext, id: string, type: string)
   return update(ctx, id, { type: validType(type) });
 }
 
-/** Changes the weight one batch yields, in kg. */
+/** Changes how much one batch yields, in the Prep's own yield unit, which stays as it is. */
 export async function setPrepYield(ctx: RequestContext, id: string, yieldQuantity: string): Promise<Prep> {
   requireRole(ctx, "org_admin");
-  return update(ctx, id, { yieldQuantity: validYield(yieldQuantity) });
+  const { yieldUnit } = await getPrep(ctx, id);
+  return update(ctx, id, { yieldQuantity: validYield(yieldQuantity, yieldUnit) });
 }
 
 /** Refused while any Recipe uses the Prep; the message names the Preps and Products that do. */
@@ -147,17 +152,31 @@ function validName(raw: string): string {
   return name;
 }
 
-export const YIELD_PROBLEM = "A Prep's yield is a weight in kg greater than 0, with at most 3 decimals.";
+const YIELD_MEASURES: Record<StockUnit, string> = { kg: "a weight in kg", l: "a volume in l", each: "a number of pieces" };
 
-/** A yield as canonical kg text, or null: up to 3 decimals (grams) and 9 digits before the point, as the column holds. */
-export function parseYield(raw: string): string | null {
-  return parsePositiveDecimal(raw, 3, 9);
+/** Why a yield in `unit` was refused. */
+export function yieldProblem(unit: StockUnit): string {
+  const places = UNIT_DECIMALS[unit];
+  return `A Prep's yield is ${YIELD_MEASURES[unit]} greater than 0, with at most ${places} decimals.`;
 }
 
-function validYield(raw: string): string {
-  const yieldQuantity = parseYield(raw);
-  if (!yieldQuantity) throw new ValidationError(YIELD_PROBLEM);
+/**
+ * A yield as canonical text in `unit`, or null: up to the unit's decimals, as a Stock Item
+ * in that unit is counted, and 9 digits before the point, as the column holds.
+ */
+export function parseYield(raw: string, unit: StockUnit): string | null {
+  return parsePositiveDecimal(raw, UNIT_DECIMALS[unit], 9);
+}
+
+function validYield(raw: string, unit: StockUnit): string {
+  const yieldQuantity = parseYield(raw, unit);
+  if (!yieldQuantity) throw new ValidationError(yieldProblem(unit));
   return yieldQuantity;
+}
+
+function validYieldUnit(raw: string): StockUnit {
+  if (!isStockUnit(raw)) throw new ValidationError("A Prep's batch yields kg, l or each.");
+  return raw;
 }
 
 function validType(raw: string): PrepType {

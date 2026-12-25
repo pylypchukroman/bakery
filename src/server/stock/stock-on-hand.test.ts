@@ -302,3 +302,39 @@ describe("stock: Projected Stock on Hand", () => {
     expect((await listStockOnHand(b)).items.find((i) => i.name === "Butter")).toMatchObject({ projected: { value: "6", short: false } });
   });
 });
+
+describe("stock: Stock on Hand through litre and piece Preps", () => {
+  it("charges Stock Items through 50 ml of a 3 l sauce and 1 of a 24-piece batch of tart shells, today and projected", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
+    const cream = await createStockItem(admin, { name: "Cream", kind: "ingredient", unit: "l" });
+    const sauce = await createPrep(admin, { name: "Caramel sauce", yieldQuantity: "3", yieldUnit: "l" });
+    await savePrepRecipe(admin, sauce.id, { yieldQuantity: "3", lines: [stock(butter.id, "1500"), stock(cream.id, "1200")] });
+    const shells = await createPrep(admin, { name: "Tart shells", yieldQuantity: "24", yieldUnit: "each" });
+    await savePrepRecipe(admin, shells.id, { yieldQuantity: "24", lines: [stock(flour.id, "2400"), stock(butter.id, "1200")] });
+    const tart = await createProduct(admin, { name: "Caramel tart" });
+    await saveProductRecipe(admin, tart.id, { lines: [prepLine(sauce.id, "50"), prepLine(shells.id, "1")] });
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    await saveStockCount(admin, {
+      date: day(-2),
+      lines: [
+        { stockItemId: flour.id, quantity: "10" },
+        { stockItemId: butter.id, quantity: "5" },
+        { stockItemId: cream.id, quantity: "2" },
+      ],
+    });
+    await order(admin, cafe.id, day(-1), tart.id, 10);
+    await order(admin, cafe.id, day(3), tart.id, 30);
+
+    // One tart: sauce 0.05 l of 3 l → butter 1.5 × 0.05/3 = 0.025 kg, cream 1.2 × 0.05/3 = 0.02 l;
+    // shell 1 of 24 → flour 2.4/24 = 0.1 kg, butter 1.2/24 = 0.05 kg. Butter per tart 0.075 kg.
+    // 10 tarts by today, 40 by the horizon.
+    const items = (await listStockOnHand(admin)).items.map((i) => [i.name, i.usedSince, i.onHand?.value, i.projected?.value]);
+    expect(items).toEqual([
+      ["Butter", "0.75", "4.25", "2"],
+      ["Cream", "0.2", "1.8", "1.2"],
+      ["Flour", "1", "9", "6"],
+    ]);
+  });
+});

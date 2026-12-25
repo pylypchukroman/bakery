@@ -12,7 +12,7 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 // latest Stock Count (dated up to today) minus its usage since. Until the Production Plan exists,
 // usage is the Orders delivered after that count's date and up to today, multiplied through
 // Recipes: a Product Recipe is per unit; a Prep Recipe is a batch, so each of its lines counts
-// line ÷ yield per kg of Prep used.
+// line ÷ yield per kg, l or piece of Prep used (lines are stored in the Prep's yield unit).
 //
 // The sums run in Postgres numeric. Dividing by a yield can give a repeating decimal, which
 // Postgres carries to at least 16 significant digits; "used since" is then rounded once to the

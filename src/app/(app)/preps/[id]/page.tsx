@@ -32,6 +32,8 @@ export default async function PrepPage({ params }: PageProps<"/preps/[id]">) {
       </p>
       <h1>{prep.name}</h1>
       <dl className="grid w-fit grid-cols-[auto_1fr] gap-x-6 gap-y-1">
+        <dt className="text-muted-foreground">Yield unit</dt>
+        <dd>{prep.yieldUnit}</dd>
         <dt className="text-muted-foreground">Status</dt>
         <dd>
           <ActiveBadge active={prep.active} />
@@ -42,6 +44,7 @@ export default async function PrepPage({ params }: PageProps<"/preps/[id]">) {
         <PrepRecipeForm
           prepId={prep.id}
           yieldQuantity={recipe.yieldQuantity}
+          yieldUnit={prep.yieldUnit}
           lines={recipe.lines}
           components={await listRecipeComponents(ctx, { forPrepId: prep.id })}
         />
@@ -50,7 +53,8 @@ export default async function PrepPage({ params }: PageProps<"/preps/[id]">) {
           <RecipeTable lines={recipe.lines} />
           <p>
             <span className="text-muted-foreground">Batch yields</span>{" "}
-            <span className="tabular-nums">{recipe.yieldQuantity} kg</span>
+            <span className="tabular-nums">{recipe.yieldQuantity} {prep.yieldUnit}
+            </span>
           </p>
         </>
       )}
