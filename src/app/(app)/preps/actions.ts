@@ -7,10 +7,9 @@ import { requirePageContext } from "@/server/page-context";
 import {
   createPrep,
   deactivatePrep,
+  editPrep,
   reactivatePrep,
-  renamePrep,
   savePrepRecipe,
-  setPrepType,
   setPrepYield,
 } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
@@ -43,10 +42,9 @@ export async function createPrepAction(_prev: ActionResult, form: FormData): Pro
 
 /** Saves a Prep's name and type from its row's edit form. */
 export async function editPrepAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run(async (ctx) => {
+  return run((ctx) => {
     const { id, name, type } = parseForm(edited, form);
-    await setPrepType(ctx, id, type);
-    return renamePrep(ctx, id, name);
+    return editPrep(ctx, id, { name, type });
   });
 }
 

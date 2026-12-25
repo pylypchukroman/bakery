@@ -7,8 +7,8 @@ import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { parsePositiveDecimal, trimDecimal } from "./decimals";
 import { READ_ROLES } from "./access";
-import { isStockUnit, type StockUnit, UNIT_DECIMALS } from "../stock/values";
-import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "./values";
+import { isStockUnit, STOCK_UNITS, type StockUnit, UNIT_DECIMALS } from "../stock/values";
+import { isPrepType, PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "./values";
 import { assertNotInRecipes } from "./where-used";
 
 /**
@@ -33,13 +33,13 @@ const columns = {
   active: prep.active,
 };
 
-/** The Organization's Preps, active and inactive, by name. */
-export async function listPreps(ctx: RequestContext): Promise<Prep[]> {
+/** The Organization's Preps, active and inactive, by name; given a type, only Preps of that type. */
+export async function listPreps(ctx: RequestContext, filter: { type?: PrepType } = {}): Promise<Prep[]> {
   requireRole(ctx, ...READ_ROLES);
   const rows = await getDb()
     .select(columns)
     .from(prep)
-    .where(eq(prep.organizationId, ctx.organizationId))
+    .where(and(eq(prep.organizationId, ctx.organizationId), filter.type && eq(prep.type, filter.type)))
     .orderBy(asc(prep.nameKey));
   return rows.map(shown);
 }
@@ -53,16 +53,16 @@ export async function getPrep(ctx: RequestContext, id: string): Promise<Prep> {
 
 /**
  * The yield unit is chosen here and never changes, like a Stock Item's unit: Recipe lines
- * using the Prep are stored in it. Left out, the type is dough and the yield unit kg.
+ * using the Prep are stored in it.
  */
 export async function createPrep(
   ctx: RequestContext,
-  input: { name: string; type?: string; yieldQuantity: string; yieldUnit?: string },
+  input: { name: string; type: string; yieldQuantity: string; yieldUnit: string },
 ): Promise<Prep> {
   requireRole(ctx, "org_admin");
   const name = validName(input.name);
-  const type = validType(input.type ?? "dough");
-  const yieldUnit = validYieldUnit(input.yieldUnit ?? "kg");
+  const type = validType(input.type);
+  const yieldUnit = validYieldUnit(input.yieldUnit);
   const yieldQuantity = validYield(input.yieldQuantity, yieldUnit);
   await assertNameFree(ctx, name);
   try {
@@ -77,22 +77,21 @@ export async function createPrep(
   }
 }
 
-export async function renamePrep(ctx: RequestContext, id: string, newName: string): Promise<Prep> {
+/**
+ * Saves a Prep's name and type together: both are checked before anything is written, so
+ * a refused name never leaves a changed type behind. Recipes and stock usage don't change.
+ */
+export async function editPrep(ctx: RequestContext, id: string, input: { name: string; type: string }): Promise<Prep> {
   requireRole(ctx, "org_admin");
-  const name = validName(newName);
+  const name = validName(input.name);
+  const type = validType(input.type);
   await assertNameFree(ctx, name, id);
   try {
-    return await update(ctx, id, { name, nameKey: nameKey(name) });
+    return await update(ctx, id, { name, nameKey: nameKey(name), type });
   } catch (error) {
     if (isUniqueViolation(error)) throw nameTaken(name);
     throw error;
   }
-}
-
-/** Changes what the Prep is labelled as; Recipes and stock usage don't change. */
-export async function setPrepType(ctx: RequestContext, id: string, type: string): Promise<Prep> {
-  requireRole(ctx, "org_admin");
-  return update(ctx, id, { type: validType(type) });
 }
 
 /** Changes how much one batch yields, in the Prep's own yield unit, which stays as it is. */
@@ -175,17 +174,20 @@ function validYield(raw: string, unit: StockUnit): string {
 }
 
 function validYieldUnit(raw: string): StockUnit {
-  if (!isStockUnit(raw)) throw new ValidationError("A Prep's batch yields kg, l or each.");
+  if (!isStockUnit(raw)) throw new ValidationError(`A Prep's batch yields ${oneOf(STOCK_UNITS)}.`);
   return raw;
 }
 
 function validType(raw: string): PrepType {
-  const type = PREP_TYPES.find((t) => t === raw);
-  if (!type) {
-    const names = PREP_TYPES.map((t) => PREP_TYPE_NAMES[t]);
-    throw new ValidationError(`"${raw}" isn't a Prep type. Choose ${names.slice(0, -1).join(", ")} or ${names.at(-1)}.`);
+  if (!isPrepType(raw)) {
+    throw new ValidationError(`"${raw}" isn't a Prep type. Choose ${oneOf(PREP_TYPES.map((t) => PREP_TYPE_NAMES[t]))}.`);
   }
-  return type;
+  return raw;
+}
+
+/** "a, b or c" */
+function oneOf(choices: readonly string[]): string {
+  return `${choices.slice(0, -1).join(", ")} or ${choices.at(-1)}`;
 }
 
 function nameTaken(existingName: string): ValidationError {

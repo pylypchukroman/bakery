@@ -1,5 +1,7 @@
 /** Recipe vocabulary with no database code, so pages and client forms can import it too. */
 
+import type { StockUnit } from "../stock/values";
+
 /** What a Prep is: a label only, never a limit on which Prep may contain which. */
 export const PREP_TYPES = ["dough", "pastry", "cream", "sauce", "filling", "glaze", "other"] as const;
 export type PrepType = (typeof PREP_TYPES)[number];
@@ -14,6 +16,15 @@ export const PREP_TYPE_NAMES: Record<PrepType, string> = {
   glaze: "Glaze",
   other: "Other",
 };
+
+export function isPrepType(value: unknown): value is PrepType {
+  return typeof value === "string" && (PREP_TYPES as readonly string[]).includes(value);
+}
+
+/** A Prep's batch yield as shown: "2.4 kg". */
+export function formatYield(quantity: string, unit: StockUnit): string {
+  return `${quantity} ${unit}`;
+}
 
 /** What a Recipe line uses: a Stock Item, or another Prep. */
 export const COMPONENT_KINDS = ["stock_item", "prep"] as const;

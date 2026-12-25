@@ -142,8 +142,8 @@ describe("stock: deactivating a Stock Item used in a Recipe", () => {
     const admin = await bakery();
     const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
     const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
-    const croissant = await createPrep(admin, { name: "Croissant dough", yieldQuantity: "2.4" });
-    const brioche = await createPrep(admin, { name: "Brioche dough", yieldQuantity: "2" });
+    const croissant = await createPrep(admin, { name: "Croissant dough", type: "dough", yieldQuantity: "2.4", yieldUnit: "kg" });
+    const brioche = await createPrep(admin, { name: "Brioche dough", type: "dough", yieldQuantity: "2", yieldUnit: "kg" });
     const line = (id: string, quantity: string) => ({ componentKind: "stock_item", componentId: id, quantity });
     await savePrepRecipe(admin, croissant.id, { yieldQuantity: "2.4", lines: [line(flour.id, "1000"), line(butter.id, "600")] });
     await savePrepRecipe(admin, brioche.id, { yieldQuantity: "2", lines: [line(butter.id, "300")] });

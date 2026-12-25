@@ -26,7 +26,7 @@ async function croissantKitchen() {
   const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
   const milk = await createStockItem(admin, { name: "Milk", kind: "ingredient", unit: "l" });
   const eggs = await createStockItem(admin, { name: "Eggs", kind: "ingredient", unit: "each" });
-  const prep = await createPrep(admin, { name: "Croissant dough", yieldQuantity: "2" });
+  const prep = await createPrep(admin, { name: "Croissant dough", type: "dough", yieldQuantity: "2", yieldUnit: "kg" });
   return { admin, flour, butter, milk, eggs, prep };
 }
 
@@ -185,7 +185,7 @@ describe("recipes: Prep Recipe tenant isolation", () => {
       admin: { name: "Bob", email: "bob@b.test", password: "password-b-123" },
     });
     const ctxB: RequestContext = { ...b, role: "org_admin" };
-    const levain = await createPrep(ctxB, { name: "Levain", yieldQuantity: "1" });
+    const levain = await createPrep(ctxB, { name: "Levain", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
 
     await expect(getPrepRecipe(ctxB, prep.id)).rejects.toThrow(NotFoundError);
     await expect(savePrepRecipe(ctxB, prep.id, { yieldQuantity: "9", lines: [] })).rejects.toThrow(NotFoundError);
@@ -208,9 +208,9 @@ const prepLine = (id: string, quantity: string) => ({ componentKind: "prep" as c
 async function sourdoughKitchen() {
   const admin = await bakery();
   const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
-  const levain = await createPrep(admin, { name: "Levain", yieldQuantity: "1" });
-  const sourdough = await createPrep(admin, { name: "Sourdough", yieldQuantity: "2" });
-  const starter = await createPrep(admin, { name: "Starter", yieldQuantity: "0.5" });
+  const levain = await createPrep(admin, { name: "Levain", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+  const sourdough = await createPrep(admin, { name: "Sourdough", type: "dough", yieldQuantity: "2", yieldUnit: "kg" });
+  const starter = await createPrep(admin, { name: "Starter", type: "dough", yieldQuantity: "0.5", yieldUnit: "kg" });
   return { admin, flour, levain, sourdough, starter };
 }
 
@@ -289,9 +289,9 @@ describe("recipes: nested Preps", () => {
 
   it("any type of Prep may contain any other: a Filling holds a Cream and a Glaze, and a loop is still refused", async () => {
     const admin = await bakery();
-    const cream = await createPrep(admin, { name: "Pastry cream", type: "cream", yieldQuantity: "1" });
-    const glaze = await createPrep(admin, { name: "Apricot glaze", type: "glaze", yieldQuantity: "0.5" });
-    const filling = await createPrep(admin, { name: "Fruit filling", type: "filling", yieldQuantity: "2" });
+    const cream = await createPrep(admin, { name: "Pastry cream", type: "cream", yieldQuantity: "1", yieldUnit: "kg" });
+    const glaze = await createPrep(admin, { name: "Apricot glaze", type: "glaze", yieldQuantity: "0.5", yieldUnit: "kg" });
+    const filling = await createPrep(admin, { name: "Fruit filling", type: "filling", yieldQuantity: "2", yieldUnit: "kg" });
 
     const saved = await savePrepRecipe(admin, filling.id, {
       yieldQuantity: "2",
@@ -342,7 +342,7 @@ describe("recipes: nested Preps", () => {
       admin: { name: "Bob", email: "bob@b.test", password: "password-b-123" },
     });
     const ctxB: RequestContext = { ...b, role: "org_admin" };
-    const rye = await createPrep(ctxB, { name: "Rye", yieldQuantity: "1" });
+    const rye = await createPrep(ctxB, { name: "Rye", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
 
     await expect(savePrepRecipe(ctxB, rye.id, { yieldQuantity: "1", lines: [prepLine(levain.id, "300")] })).rejects.toThrow(
       NotFoundError,

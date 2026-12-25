@@ -29,7 +29,7 @@ async function bakery(): Promise<RequestContext> {
 async function croissantCounter() {
   const admin = await bakery();
   const croissant = await createProduct(admin, { name: "Croissant" });
-  const prep = await createPrep(admin, { name: "Croissant dough", yieldQuantity: "2.4" });
+  const prep = await createPrep(admin, { name: "Croissant dough", type: "dough", yieldQuantity: "2.4", yieldUnit: "kg" });
   const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
   const syrup = await createStockItem(admin, { name: "Syrup", kind: "ingredient", unit: "l" });
   const bag = await createStockItem(admin, { name: "Bag", kind: "packaging", unit: "each" });
@@ -177,8 +177,8 @@ describe("recipes: Preps yielding litres and pieces", () => {
   /** Caramel sauce yields 3 l; tart shells come 24 to a batch. */
   async function tartCounter() {
     const { admin, croissant, prep } = await croissantCounter();
-    const sauce = await createPrep(admin, { name: "Caramel sauce", yieldQuantity: "3", yieldUnit: "l" });
-    const shells = await createPrep(admin, { name: "Tart shells", yieldQuantity: "24", yieldUnit: "each" });
+    const sauce = await createPrep(admin, { name: "Caramel sauce", type: "dough", yieldQuantity: "3", yieldUnit: "l" });
+    const shells = await createPrep(admin, { name: "Tart shells", type: "dough", yieldQuantity: "24", yieldUnit: "each" });
     const tart = await createProduct(admin, { name: "Caramel tart" });
     return { admin, croissant, prep, sauce, shells, tart };
   }
@@ -242,7 +242,7 @@ describe("recipes: components for a Product Recipe", () => {
   it("offers active Stock Items, Packaging included, then active Preps, each with its entry unit", async () => {
     const { admin, prep, butter, syrup, bag, eggs } = await croissantCounter();
     await deactivateStockItem(admin, eggs.id);
-    const oldPrep = await createPrep(admin, { name: "Old dough", yieldQuantity: "1" });
+    const oldPrep = await createPrep(admin, { name: "Old dough", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
     await deactivatePrep(admin, oldPrep.id);
 
     expect(await listRecipeComponents(admin)).toEqual([

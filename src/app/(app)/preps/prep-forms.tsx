@@ -113,11 +113,16 @@ export function PrepRow({ prep }: { prep: Prep }) {
 function TypeSelect({ defaultValue, "aria-label": ariaLabel }: { defaultValue: PrepType; "aria-label"?: string }) {
   return (
     <NativeSelect name="type" defaultValue={defaultValue} aria-label={ariaLabel} required>
-      {PREP_TYPES.map((t) => (
-        <NativeSelectOption key={t} value={t}>
-          {PREP_TYPE_NAMES[t]}
-        </NativeSelectOption>
-      ))}
+      <PrepTypeOptions />
     </NativeSelect>
   );
+}
+
+/** One option per Prep type, for the type select in the Prep forms and the Preps page's filter. */
+export function PrepTypeOptions() {
+  return PREP_TYPES.map((t) => (
+    <NativeSelectOption key={t} value={t}>
+      {PREP_TYPE_NAMES[t]}
+    </NativeSelectOption>
+  ));
 }

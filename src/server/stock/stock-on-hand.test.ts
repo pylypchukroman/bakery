@@ -35,7 +35,7 @@ async function croissants(admin: RequestContext) {
   const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
   const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
   const bags = await createStockItem(admin, { name: "Bags", kind: "packaging", unit: "each" });
-  const prep = await createPrep(admin, { name: "Croissant dough", yieldQuantity: "2.4" });
+  const prep = await createPrep(admin, { name: "Croissant dough", type: "dough", yieldQuantity: "2.4", yieldUnit: "kg" });
   await savePrepRecipe(admin, prep.id, { yieldQuantity: "2.4", lines: [stock(flour.id, "1000"), stock(butter.id, "600")] });
   const croissant = await createProduct(admin, { name: "Croissant" });
   await saveProductRecipe(admin, croissant.id, { lines: [prepLine(prep.id, "80"), stock(bags.id, "1")] });
@@ -134,9 +134,9 @@ describe("stock: Stock on Hand today", () => {
     const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
     const salt = await createStockItem(admin, { name: "Salt", kind: "ingredient", unit: "kg" });
     // Levain makes 2 kg from 1000 g flour. Sourdough makes 10 kg from 2000 g levain, 6000 g flour, 200 g salt.
-    const levain = await createPrep(admin, { name: "Levain", yieldQuantity: "2" });
+    const levain = await createPrep(admin, { name: "Levain", type: "dough", yieldQuantity: "2", yieldUnit: "kg" });
     await savePrepRecipe(admin, levain.id, { yieldQuantity: "2", lines: [stock(flour.id, "1000")] });
-    const sourdough = await createPrep(admin, { name: "Sourdough", yieldQuantity: "10" });
+    const sourdough = await createPrep(admin, { name: "Sourdough", type: "dough", yieldQuantity: "10", yieldUnit: "kg" });
     await savePrepRecipe(admin, sourdough.id, {
       yieldQuantity: "10",
       lines: [prepLine(levain.id, "2000"), stock(flour.id, "6000"), stock(salt.id, "200")],
@@ -159,7 +159,7 @@ describe("stock: Stock on Hand today", () => {
     const { butter, cafe } = await croissants(admin);
     const baguette = await createProduct(admin, { name: "Baguette" });
     await createProduct(admin, { name: "Brioche" });
-    await createPrep(admin, { name: "Almond cream", yieldQuantity: "1" });
+    await createPrep(admin, { name: "Almond cream", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
     await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
     await order(admin, cafe.id, day(0), baguette.id, 50);
 
@@ -172,7 +172,7 @@ describe("stock: Stock on Hand today", () => {
   it("a Product using a Prep with no lines still charges its other lines; that Prep is named", async () => {
     const admin = await bakery();
     const { butter, bags, cafe } = await croissants(admin);
-    const cream = await createPrep(admin, { name: "Almond cream", yieldQuantity: "1" });
+    const cream = await createPrep(admin, { name: "Almond cream", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
     const tart = await createProduct(admin, { name: "Almond tart" });
     await saveProductRecipe(admin, tart.id, { lines: [prepLine(cream.id, "50"), stock(bags.id, "1")] });
     await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }, { stockItemId: bags.id, quantity: "100" }] });
@@ -309,9 +309,9 @@ describe("stock: Stock on Hand through litre and piece Preps", () => {
     const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
     const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
     const cream = await createStockItem(admin, { name: "Cream", kind: "ingredient", unit: "l" });
-    const sauce = await createPrep(admin, { name: "Caramel sauce", yieldQuantity: "3", yieldUnit: "l" });
+    const sauce = await createPrep(admin, { name: "Caramel sauce", type: "dough", yieldQuantity: "3", yieldUnit: "l" });
     await savePrepRecipe(admin, sauce.id, { yieldQuantity: "3", lines: [stock(butter.id, "1500"), stock(cream.id, "1200")] });
-    const shells = await createPrep(admin, { name: "Tart shells", yieldQuantity: "24", yieldUnit: "each" });
+    const shells = await createPrep(admin, { name: "Tart shells", type: "dough", yieldQuantity: "24", yieldUnit: "each" });
     await savePrepRecipe(admin, shells.id, { yieldQuantity: "24", lines: [stock(flour.id, "2400"), stock(butter.id, "1200")] });
     const tart = await createProduct(admin, { name: "Caramel tart" });
     await saveProductRecipe(admin, tart.id, { lines: [prepLine(sauce.id, "50"), prepLine(shells.id, "1")] });

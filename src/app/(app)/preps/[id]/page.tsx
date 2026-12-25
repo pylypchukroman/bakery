@@ -5,7 +5,7 @@ import { ActiveBadge } from "@/components/active-badge";
 import { RecipeTable } from "@/components/recipe-table";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { getPrep, getPrepRecipe, listRecipeComponents } from "@/server/recipes";
+import { formatYield, getPrep, getPrepRecipe, listRecipeComponents } from "@/server/recipes";
 import { PrepRecipeForm } from "./recipe-form";
 
 /** A Prep's own page: its Recipe as entered. Org admins edit the yield and lines in one form. */
@@ -53,8 +53,7 @@ export default async function PrepPage({ params }: PageProps<"/preps/[id]">) {
           <RecipeTable lines={recipe.lines} />
           <p>
             <span className="text-muted-foreground">Batch yields</span>{" "}
-            <span className="tabular-nums">{recipe.yieldQuantity} {prep.yieldUnit}
-            </span>
+            <span className="tabular-nums">{formatYield(recipe.yieldQuantity, prep.yieldUnit)}</span>
           </p>
         </>
       )}

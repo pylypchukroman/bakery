@@ -5,39 +5,38 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { listPreps, PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "@/server/recipes";
-import { CreatePrepForm, PrepRow } from "./prep-forms";
+import { formatYield, isPrepType, listPreps, PREP_TYPE_NAMES, type PrepType } from "@/server/recipes";
+import { CreatePrepForm, PrepRow, PrepTypeOptions } from "./prep-forms";
 
 export default async function PrepsPage({ searchParams }: PageProps<"/preps">) {
   const ctx = await requirePageContext();
   const { type } = await searchParams;
-  const shownType = PREP_TYPES.find((t) => t === type);
+  const shownType = isPrepType(type) ? type : undefined;
   let preps;
   try {
-    preps = await listPreps(ctx);
+    preps = await listPreps(ctx, { type: shownType });
   } catch (error) {
     if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Preps.</p>;
     throw error;
   }
   const canEdit = ctx.role === "org_admin";
-  const shown = shownType ? preps.filter((prep) => prep.type === shownType) : preps;
 
   return (
     <>
       <h1>Preps</h1>
       {canEdit && <CreatePrepForm />}
-      {preps.length > 0 && <TypeFilter type={shownType} />}
+      {(shownType || preps.length > 0) && <TypeFilter type={shownType} />}
       {preps.length === 0 ? (
-        <p className="text-muted-foreground">No Preps yet.</p>
-      ) : shownType && shown.length === 0 ? (
-        <p className="text-muted-foreground">No Preps of type {PREP_TYPE_NAMES[shownType]}.</p>
+        <p className="text-muted-foreground">
+          {shownType ? `No Preps of type ${PREP_TYPE_NAMES[shownType]}.` : "No Preps yet."}
+        </p>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Type</TableHead>
-              <TableHead>Batch yields</TableHead>
+              <TableHead>Yield</TableHead>
               <TableHead>Status</TableHead>
               {canEdit && (
                 <TableHead>
@@ -47,7 +46,7 @@ export default async function PrepsPage({ searchParams }: PageProps<"/preps">) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {shown.map((prep) =>
+            {preps.map((prep) =>
               canEdit ? (
                 <PrepRow key={prep.id} prep={prep} />
               ) : (
@@ -56,9 +55,7 @@ export default async function PrepsPage({ searchParams }: PageProps<"/preps">) {
                     <Link href={`/preps/${prep.id}`}>{prep.name}</Link>
                   </TableCell>
                   <TableCell>{PREP_TYPE_NAMES[prep.type]}</TableCell>
-                  <TableCell className="tabular-nums">
-                    {prep.yieldQuantity} {prep.yieldUnit}
-                  </TableCell>
+                  <TableCell className="tabular-nums">{formatYield(prep.yieldQuantity, prep.yieldUnit)}</TableCell>
                   <TableCell>
                     <ActiveBadge active={prep.active} />
                   </TableCell>
@@ -77,11 +74,7 @@ function TypeFilter({ type }: { type: PrepType | undefined }) {
     <form action="/preps" className="flex flex-wrap items-end gap-2">
       <NativeSelect name="type" defaultValue={type ?? ""} aria-label="Type">
         <NativeSelectOption value="">All types</NativeSelectOption>
-        {PREP_TYPES.map((t) => (
-          <NativeSelectOption key={t} value={t}>
-            {PREP_TYPE_NAMES[t]}
-          </NativeSelectOption>
-        ))}
+        <PrepTypeOptions />
       </NativeSelect>
       <Button type="submit" variant="secondary">
         Show
