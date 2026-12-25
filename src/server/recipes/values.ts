@@ -4,6 +4,17 @@
 export const PREP_TYPES = ["dough", "pastry", "cream", "sauce", "filling", "glaze", "other"] as const;
 export type PrepType = (typeof PREP_TYPES)[number];
 
+/** Each Prep type's name, as the Preps page shows it. */
+export const PREP_TYPE_NAMES: Record<PrepType, string> = {
+  dough: "Dough",
+  pastry: "Pastry",
+  cream: "Cream",
+  sauce: "Sauce",
+  filling: "Filling",
+  glaze: "Glaze",
+  other: "Other",
+};
+
 /** What a Recipe line uses: a Stock Item, or another Prep. */
 export const COMPONENT_KINDS = ["stock_item", "prep"] as const;
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];

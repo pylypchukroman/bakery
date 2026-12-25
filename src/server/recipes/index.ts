@@ -6,12 +6,14 @@ export {
   listPreps,
   reactivatePrep,
   renamePrep,
+  setPrepType,
   setPrepYield,
 } from "./preps";
 export { type PrepRecipe, getPrepRecipe, savePrepRecipe } from "./prep-recipes";
 export { getProductRecipe, type ProductRecipe, saveProductRecipe } from "./product-recipes";
 export {
   COMPONENT_KINDS,
+  PREP_TYPE_NAMES,
   PREP_TYPES,
   type PrepType,
   type ComponentKind,

@@ -7,9 +7,11 @@ import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Prep } from "@/server/recipes";
-import { createPrepAction, renamePrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
+import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "@/server/recipes/values";
+import { createPrepAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
 
 export function CreatePrepForm() {
   const [error, action, pending] = useActionState(createPrepAction, null);
@@ -17,6 +19,9 @@ export function CreatePrepForm() {
     <form action={action} className="flex flex-wrap items-end gap-2">
       <Label>
         New Prep <Input name="name" required className="w-56" />
+      </Label>
+      <Label>
+        Type <TypeSelect defaultValue="dough" />
       </Label>
       <Label>
         Batch yields (kg)
@@ -35,10 +40,10 @@ export function CreatePrepForm() {
 }
 
 export function PrepRow({ prep }: { prep: Prep }) {
-  const [renameError, rename, renaming] = useActionState(renamePrepAction, null);
+  const [editError, edit, editing] = useActionState(editPrepAction, null);
   const [yieldError, setYield, settingYield] = useActionState(setPrepYieldAction, null);
   const [toggleError, toggle, toggling] = useActionState(setPrepActiveAction, null);
-  const error = renameError ?? yieldError ?? toggleError;
+  const error = editError ?? yieldError ?? toggleError;
   return (
     <TableRow>
       <TableCell>
@@ -49,6 +54,7 @@ export function PrepRow({ prep }: { prep: Prep }) {
           </StatusText>
         )}
       </TableCell>
+      <TableCell>{PREP_TYPE_NAMES[prep.type]}</TableCell>
       <TableCell>
         <form action={setYield} className="flex gap-2">
           <input type="hidden" name="id" value={prep.id} />
@@ -70,11 +76,12 @@ export function PrepRow({ prep }: { prep: Prep }) {
       </TableCell>
       <TableCell>
         <div className="flex flex-wrap gap-2">
-          <form action={rename} className="flex gap-2">
+          <form action={edit} className="flex gap-2">
             <input type="hidden" name="id" value={prep.id} />
             <Input name="name" defaultValue={prep.name} aria-label={`New name for ${prep.name}`} required className="w-56" />
-            <Button type="submit" variant="outline" disabled={renaming}>
-              Rename
+            <TypeSelect defaultValue={prep.type} aria-label={`Type of ${prep.name}`} />
+            <Button type="submit" variant="outline" disabled={editing}>
+              Save
             </Button>
           </form>
           <form action={toggle}>
@@ -87,5 +94,17 @@ export function PrepRow({ prep }: { prep: Prep }) {
         </div>
       </TableCell>
     </TableRow>
+  );
+}
+
+function TypeSelect({ defaultValue, "aria-label": ariaLabel }: { defaultValue: PrepType; "aria-label"?: string }) {
+  return (
+    <NativeSelect name="type" defaultValue={defaultValue} aria-label={ariaLabel} required>
+      {PREP_TYPES.map((t) => (
+        <NativeSelectOption key={t} value={t}>
+          {PREP_TYPE_NAMES[t]}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
   );
 }

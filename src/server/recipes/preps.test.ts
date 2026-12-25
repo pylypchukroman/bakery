@@ -10,6 +10,7 @@ import {
   listPreps,
   reactivatePrep,
   renamePrep,
+  setPrepType,
   setPrepYield,
 } from ".";
 
@@ -73,6 +74,37 @@ describe("recipes: Preps", () => {
       ["Croissant dough", true],
       ["levain", true],
     ]);
+  });
+});
+
+describe("recipes: Prep types", () => {
+  it("an org_admin can create a Prep of each type", async () => {
+    const admin = await bakery();
+    const types = ["dough", "pastry", "cream", "sauce", "filling", "glaze", "other"];
+    for (const type of types) {
+      const prep = await createPrep(admin, { name: `A ${type}`, type, yieldQuantity: "1" });
+      expect(await getPrep(admin, prep.id)).toMatchObject({ name: `A ${type}`, type });
+    }
+  });
+
+  it("an org_admin can change a Prep's type, keeping everything else", async () => {
+    const admin = await bakery();
+    const caramel = await createPrep(admin, { name: "Caramel", type: "filling", yieldQuantity: "3" });
+
+    expect(await setPrepType(admin, caramel.id, "sauce")).toEqual({ ...caramel, type: "sauce" });
+    expect(await getPrep(admin, caramel.id)).toEqual({ ...caramel, type: "sauce" });
+  });
+
+  it("refuses an unknown type on create and on change, naming the types to choose from", async () => {
+    const admin = await bakery();
+    const caramel = await createPrep(admin, { name: "Caramel", type: "sauce", yieldQuantity: "3" });
+    const message = '"Bread" isn\'t a Prep type. Choose Dough, Pastry, Cream, Sauce, Filling, Glaze or Other.';
+
+    await expect(createPrep(admin, { name: "Baguette", type: "Bread", yieldQuantity: "1" })).rejects.toThrow(
+      new ValidationError(message),
+    );
+    await expect(setPrepType(admin, caramel.id, "Bread")).rejects.toThrow(new ValidationError(message));
+    expect((await listPreps(admin)).map((p) => [p.name, p.type])).toEqual([["Caramel", "sauce"]]);
   });
 });
 
@@ -151,9 +183,10 @@ describe("recipes: Prep access by role", () => {
     await expect(createPrep(production, { name: "Brioche dough", yieldQuantity: "2" })).rejects.toThrow(ForbiddenError);
     await expect(renamePrep(production, levain.id, "Rye levain")).rejects.toThrow(ForbiddenError);
     await expect(setPrepYield(production, levain.id, "2")).rejects.toThrow(ForbiddenError);
+    await expect(setPrepType(production, levain.id, "sauce")).rejects.toThrow(ForbiddenError);
     await expect(deactivatePrep(production, levain.id)).rejects.toThrow(ForbiddenError);
     await expect(reactivatePrep(production, levain.id)).rejects.toThrow(ForbiddenError);
-    expect(await getPrep(admin, levain.id)).toMatchObject({ name: "Levain", yieldQuantity: "1", active: true });
+    expect(await getPrep(admin, levain.id)).toMatchObject({ name: "Levain", type: "dough", yieldQuantity: "1", active: true });
   });
 
   it("baker is refused on everything", async () => {
@@ -166,6 +199,7 @@ describe("recipes: Prep access by role", () => {
     await expect(createPrep(baker, { name: "Brioche dough", yieldQuantity: "2" })).rejects.toThrow(ForbiddenError);
     await expect(renamePrep(baker, levain.id, "Rye levain")).rejects.toThrow(ForbiddenError);
     await expect(setPrepYield(baker, levain.id, "2")).rejects.toThrow(ForbiddenError);
+    await expect(setPrepType(baker, levain.id, "sauce")).rejects.toThrow(ForbiddenError);
     await expect(deactivatePrep(baker, levain.id)).rejects.toThrow(ForbiddenError);
     await expect(reactivatePrep(baker, levain.id)).rejects.toThrow(ForbiddenError);
   });
@@ -180,6 +214,7 @@ describe("recipes: Prep tenant isolation", () => {
     await expect(getPrep(ctxB, levain.id)).rejects.toThrow(NotFoundError);
     await expect(renamePrep(ctxB, levain.id, "Stolen")).rejects.toThrow(NotFoundError);
     await expect(setPrepYield(ctxB, levain.id, "9")).rejects.toThrow(NotFoundError);
+    await expect(setPrepType(ctxB, levain.id, "sauce")).rejects.toThrow(NotFoundError);
     await expect(deactivatePrep(ctxB, levain.id)).rejects.toThrow(NotFoundError);
     await expect(reactivatePrep(ctxB, levain.id)).rejects.toThrow(NotFoundError);
 

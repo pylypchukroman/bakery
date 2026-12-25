@@ -10,6 +10,7 @@ import {
   reactivatePrep,
   renamePrep,
   savePrepRecipe,
+  setPrepType,
   setPrepYield,
 } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
@@ -31,8 +32,8 @@ async function run(operation: (ctx: RequestContext) => Promise<unknown>): Promis
   return null;
 }
 
-const created = z.object({ name: z.string(), yieldQuantity: z.string() });
-const renamed = z.object({ id: z.string(), name: z.string() });
+const created = z.object({ name: z.string(), type: z.string(), yieldQuantity: z.string() });
+const edited = z.object({ id: z.string(), name: z.string(), type: z.string() });
 const yieldSet = z.object({ id: z.string(), yieldQuantity: z.string() });
 const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
 
@@ -40,9 +41,11 @@ export async function createPrepAction(_prev: ActionResult, form: FormData): Pro
   return run((ctx) => createPrep(ctx, parseForm(created, form)));
 }
 
-export async function renamePrepAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => {
-    const { id, name } = parseForm(renamed, form);
+/** Saves a Prep's name and type from its row's edit form. */
+export async function editPrepAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run(async (ctx) => {
+    const { id, name, type } = parseForm(edited, form);
+    await setPrepType(ctx, id, type);
     return renamePrep(ctx, id, name);
   });
 }

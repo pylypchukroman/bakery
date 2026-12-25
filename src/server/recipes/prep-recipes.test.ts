@@ -287,6 +287,24 @@ describe("recipes: nested Preps", () => {
     expect(saved.lines.map((l) => l.name)).toEqual(["Levain", "Starter"]);
   });
 
+  it("any type of Prep may contain any other: a Filling holds a Cream and a Glaze, and a loop is still refused", async () => {
+    const admin = await bakery();
+    const cream = await createPrep(admin, { name: "Pastry cream", type: "cream", yieldQuantity: "1" });
+    const glaze = await createPrep(admin, { name: "Apricot glaze", type: "glaze", yieldQuantity: "0.5" });
+    const filling = await createPrep(admin, { name: "Fruit filling", type: "filling", yieldQuantity: "2" });
+
+    const saved = await savePrepRecipe(admin, filling.id, {
+      yieldQuantity: "2",
+      lines: [prepLine(cream.id, "800"), prepLine(glaze.id, "200")],
+    });
+    expect(saved.lines.map((l) => `${l.name} ${l.quantity} ${l.entryUnit}`)).toEqual(["Pastry cream 800 g", "Apricot glaze 200 g"]);
+
+    expect(
+      await problemsOf(savePrepRecipe(admin, glaze.id, { yieldQuantity: "0.5", lines: [prepLine(filling.id, "10")] })),
+    ).toEqual(["Apricot glaze can't contain itself: Apricot glaze → Fruit filling → Apricot glaze."]);
+    expect((await getPrepRecipe(admin, glaze.id)).lines).toEqual([]);
+  });
+
   it("refuses an inactive Prep and saves nothing", async () => {
     const { admin, flour, levain, sourdough } = await sourdoughKitchen();
     await deactivatePrep(admin, levain.id);

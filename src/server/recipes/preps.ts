@@ -8,7 +8,7 @@ import { requireRole, type RequestContext } from "../request-context";
 import { parsePositiveDecimal, trimDecimal } from "./decimals";
 import { READ_ROLES } from "./access";
 import type { StockUnit } from "../stock/values";
-import type { PrepType } from "./values";
+import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "./values";
 import { assertNotInRecipes } from "./where-used";
 
 /**
@@ -51,15 +51,20 @@ export async function getPrep(ctx: RequestContext, id: string): Promise<Prep> {
   return shown(row);
 }
 
-export async function createPrep(ctx: RequestContext, input: { name: string; yieldQuantity: string }): Promise<Prep> {
+/** `type` defaults to dough when left out. */
+export async function createPrep(
+  ctx: RequestContext,
+  input: { name: string; type?: string; yieldQuantity: string },
+): Promise<Prep> {
   requireRole(ctx, "org_admin");
   const name = validName(input.name);
+  const type = validType(input.type ?? "dough");
   const yieldQuantity = validYield(input.yieldQuantity);
   await assertNameFree(ctx, name);
   try {
     const [row] = await getDb()
       .insert(prep)
-      .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name), yieldQuantity })
+      .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name), type, yieldQuantity })
       .returning(columns);
     return shown(row);
   } catch (error) {
@@ -78,6 +83,12 @@ export async function renamePrep(ctx: RequestContext, id: string, newName: strin
     if (isUniqueViolation(error)) throw nameTaken(name);
     throw error;
   }
+}
+
+/** Changes what the Prep is labelled as; Recipes and stock usage don't change. */
+export async function setPrepType(ctx: RequestContext, id: string, type: string): Promise<Prep> {
+  requireRole(ctx, "org_admin");
+  return update(ctx, id, { type: validType(type) });
 }
 
 /** Changes the weight one batch yields, in kg. */
@@ -147,6 +158,15 @@ function validYield(raw: string): string {
   const yieldQuantity = parseYield(raw);
   if (!yieldQuantity) throw new ValidationError(YIELD_PROBLEM);
   return yieldQuantity;
+}
+
+function validType(raw: string): PrepType {
+  const type = PREP_TYPES.find((t) => t === raw);
+  if (!type) {
+    const names = PREP_TYPES.map((t) => PREP_TYPE_NAMES[t]);
+    throw new ValidationError(`"${raw}" isn't a Prep type. Choose ${names.slice(0, -1).join(", ")} or ${names.at(-1)}.`);
+  }
+  return type;
 }
 
 function nameTaken(existingName: string): ValidationError {
