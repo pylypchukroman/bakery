@@ -5,7 +5,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
 import { createStockItem, deactivateStockItem } from "../stock";
-import { createDough, deactivateDough, getDough, getDoughRecipe, listRecipeComponents, saveDoughRecipe, whereUsed } from ".";
+import { createPrep, deactivatePrep, getPrep, getPrepRecipe, listRecipeComponents, savePrepRecipe, whereUsed } from ".";
 import { lockRecipeGraph } from "./graph-lock";
 import { replaceLines } from "./recipe-lines";
 
@@ -26,8 +26,8 @@ async function croissantKitchen() {
   const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
   const milk = await createStockItem(admin, { name: "Milk", kind: "ingredient", unit: "l" });
   const eggs = await createStockItem(admin, { name: "Eggs", kind: "ingredient", unit: "each" });
-  const dough = await createDough(admin, { name: "Croissant dough", yieldKg: "2" });
-  return { admin, flour, butter, milk, eggs, dough };
+  const prep = await createPrep(admin, { name: "Croissant dough", yieldQuantity: "2" });
+  return { admin, flour, butter, milk, eggs, prep };
 }
 
 /** The problems a refused save listed, or a failure if it wasn't refused with a ValidationError. */
@@ -42,17 +42,17 @@ async function problemsOf(save: Promise<unknown>): Promise<string[]> {
 
 const stock = (id: string, quantity: string) => ({ componentKind: "stock_item" as const, componentId: id, quantity });
 
-describe("recipes: Dough Recipes", () => {
+describe("recipes: Prep Recipes", () => {
   it("saves a batch in g, ml and each with its yield, and reads it back exactly as entered", async () => {
-    const { admin, flour, butter, milk, eggs, dough } = await croissantKitchen();
+    const { admin, flour, butter, milk, eggs, prep } = await croissantKitchen();
 
-    await saveDoughRecipe(admin, dough.id, {
-      yieldKg: "2.4",
+    await savePrepRecipe(admin, prep.id, {
+      yieldQuantity: "2.4",
       lines: [stock(flour.id, "1000"), stock(butter.id, "600"), stock(milk.id, "500"), stock(eggs.id, "4")],
     });
 
-    expect(await getDoughRecipe(admin, dough.id)).toEqual({
-      yieldKg: "2.4",
+    expect(await getPrepRecipe(admin, prep.id)).toEqual({
+      yieldQuantity: "2.4",
       lines: [
         { componentKind: "stock_item", componentId: flour.id, name: "Flour", entryUnit: "g", quantity: "1000" },
         { componentKind: "stock_item", componentId: butter.id, name: "Butter", entryUnit: "g", quantity: "600" },
@@ -63,28 +63,28 @@ describe("recipes: Dough Recipes", () => {
   });
 
   it("keeps small quantities exact: 2.5 g, 0.1 g, 12.5 ml and half an egg read back as typed", async () => {
-    const { admin, flour, milk, eggs, dough } = await croissantKitchen();
+    const { admin, flour, milk, eggs, prep } = await croissantKitchen();
 
-    const saved = await saveDoughRecipe(admin, dough.id, {
-      yieldKg: "0.05",
+    const saved = await savePrepRecipe(admin, prep.id, {
+      yieldQuantity: "0.05",
       lines: [stock(flour.id, "2.5"), stock(milk.id, "12.5"), stock(eggs.id, "0.5")],
     });
     expect(saved.lines.map((l) => `${l.quantity} ${l.entryUnit}`)).toEqual(["2.5 g", "12.5 ml", "0.5 each"]);
 
-    await saveDoughRecipe(admin, dough.id, { yieldKg: "0.05", lines: [stock(flour.id, "0.1"), stock(eggs.id, "2.25")] });
-    expect((await getDoughRecipe(admin, dough.id)).lines.map((l) => `${l.quantity} ${l.entryUnit}`)).toEqual([
+    await savePrepRecipe(admin, prep.id, { yieldQuantity: "0.05", lines: [stock(flour.id, "0.1"), stock(eggs.id, "2.25")] });
+    expect((await getPrepRecipe(admin, prep.id)).lines.map((l) => `${l.quantity} ${l.entryUnit}`)).toEqual([
       "0.1 g",
       "2.25 each",
     ]);
   });
 
   it("refuses over-precise, zero, negative and non-numeric quantities, a bad yield and duplicates, listing every problem and saving nothing", async () => {
-    const { admin, flour, butter, milk, eggs, dough } = await croissantKitchen();
-    const before = await saveDoughRecipe(admin, dough.id, { yieldKg: "2.4", lines: [stock(flour.id, "1000")] });
+    const { admin, flour, butter, milk, eggs, prep } = await croissantKitchen();
+    const before = await savePrepRecipe(admin, prep.id, { yieldQuantity: "2.4", lines: [stock(flour.id, "1000")] });
 
     const problems = await problemsOf(
-      saveDoughRecipe(admin, dough.id, {
-        yieldKg: "0",
+      savePrepRecipe(admin, prep.id, {
+        yieldQuantity: "0",
         lines: [
           stock(flour.id, "2.55"),
           stock(butter.id, "0"),
@@ -95,53 +95,53 @@ describe("recipes: Dough Recipes", () => {
       }),
     );
     expect(problems).toEqual([
-      "A Dough's yield is a weight in kg greater than 0, with at most 3 decimals.",
+      "A Prep's yield is a weight in kg greater than 0, with at most 3 decimals.",
       "Flour: the quantity is a number of g greater than 0, with at most 1 decimal.",
       "Butter: the quantity is a number of g greater than 0, with at most 1 decimal.",
       "Milk: the quantity is a number of ml greater than 0, with at most 1 decimal.",
       "Eggs: the quantity is a number greater than 0, with at most 2 decimals.",
       "Flour appears more than once; give it one line.",
     ]);
-    expect(await getDoughRecipe(admin, dough.id)).toEqual(before);
+    expect(await getPrepRecipe(admin, prep.id)).toEqual(before);
   });
 
   it.each(["abc", "", " ", "1,5", "1e3", "0.00"])("refuses the quantity %j", async (quantity) => {
-    const { admin, flour, dough } = await croissantKitchen();
+    const { admin, flour, prep } = await croissantKitchen();
 
-    expect(await problemsOf(saveDoughRecipe(admin, dough.id, { yieldKg: "2", lines: [stock(flour.id, quantity)] }))).toEqual([
+    expect(await problemsOf(savePrepRecipe(admin, prep.id, { yieldQuantity: "2", lines: [stock(flour.id, quantity)] }))).toEqual([
       "Flour: the quantity is a number of g greater than 0, with at most 1 decimal.",
     ]);
-    expect((await getDoughRecipe(admin, dough.id)).lines).toEqual([]);
+    expect((await getPrepRecipe(admin, prep.id)).lines).toEqual([]);
   });
 
   it("refuses an inactive Stock Item and saves nothing", async () => {
-    const { admin, flour, butter, dough } = await croissantKitchen();
+    const { admin, flour, butter, prep } = await croissantKitchen();
     await deactivateStockItem(admin, butter.id);
 
     expect(
       await problemsOf(
-        saveDoughRecipe(admin, dough.id, { yieldKg: "2", lines: [stock(flour.id, "1000"), stock(butter.id, "600")] }),
+        savePrepRecipe(admin, prep.id, { yieldQuantity: "2", lines: [stock(flour.id, "1000"), stock(butter.id, "600")] }),
       ),
     ).toEqual(["Butter is inactive and can't be added to a Recipe."]);
-    expect((await getDoughRecipe(admin, dough.id)).lines).toEqual([]);
+    expect((await getPrepRecipe(admin, prep.id)).lines).toEqual([]);
   });
 
-  it("a new Dough has no Recipe yet, and a saved Recipe can be cleared, keeping the yield", async () => {
-    const { admin, flour, eggs, dough } = await croissantKitchen();
-    expect(await getDoughRecipe(admin, dough.id)).toEqual({ yieldKg: "2", lines: [] });
+  it("a new Prep has no Recipe yet, and a saved Recipe can be cleared, keeping the yield", async () => {
+    const { admin, flour, eggs, prep } = await croissantKitchen();
+    expect(await getPrepRecipe(admin, prep.id)).toEqual({ yieldQuantity: "2", lines: [] });
 
-    await saveDoughRecipe(admin, dough.id, { yieldKg: "2.4", lines: [stock(flour.id, "1000"), stock(eggs.id, "4")] });
-    expect(await saveDoughRecipe(admin, dough.id, { yieldKg: "2.4", lines: [] })).toEqual({ yieldKg: "2.4", lines: [] });
-    expect(await getDoughRecipe(admin, dough.id)).toEqual({ yieldKg: "2.4", lines: [] });
+    await savePrepRecipe(admin, prep.id, { yieldQuantity: "2.4", lines: [stock(flour.id, "1000"), stock(eggs.id, "4")] });
+    expect(await savePrepRecipe(admin, prep.id, { yieldQuantity: "2.4", lines: [] })).toEqual({ yieldQuantity: "2.4", lines: [] });
+    expect(await getPrepRecipe(admin, prep.id)).toEqual({ yieldQuantity: "2.4", lines: [] });
   });
 });
 
 describe("recipes: components for a Recipe", () => {
   it("offers the active Stock Items by name, each with its entry unit", async () => {
-    const { admin, flour, butter, milk, eggs, dough } = await croissantKitchen();
+    const { admin, flour, butter, milk, eggs, prep } = await croissantKitchen();
     await deactivateStockItem(admin, butter.id);
 
-    expect(await listRecipeComponents(admin, { forDoughId: dough.id })).toEqual([
+    expect(await listRecipeComponents(admin, { forPrepId: prep.id })).toEqual([
       { componentKind: "stock_item", componentId: eggs.id, name: "Eggs", entryUnit: "each" },
       { componentKind: "stock_item", componentId: flour.id, name: "Flour", entryUnit: "g" },
       { componentKind: "stock_item", componentId: milk.id, name: "Milk", entryUnit: "ml" },
@@ -149,35 +149,35 @@ describe("recipes: components for a Recipe", () => {
   });
 });
 
-describe("recipes: Dough Recipe access by role", () => {
-  it("production can read a Dough Recipe but not save one", async () => {
-    const { admin, flour, dough } = await croissantKitchen();
-    const saved = await saveDoughRecipe(admin, dough.id, { yieldKg: "2.4", lines: [stock(flour.id, "1000")] });
+describe("recipes: Prep Recipe access by role", () => {
+  it("production can read a Prep Recipe but not save one", async () => {
+    const { admin, flour, prep } = await croissantKitchen();
+    const saved = await savePrepRecipe(admin, prep.id, { yieldQuantity: "2.4", lines: [stock(flour.id, "1000")] });
     const production: RequestContext = { ...admin, role: "production" };
 
-    expect(await getDoughRecipe(production, dough.id)).toEqual(saved);
-    await expect(saveDoughRecipe(production, dough.id, { yieldKg: "2.4", lines: [] })).rejects.toThrow(ForbiddenError);
-    expect(await getDoughRecipe(admin, dough.id)).toEqual(saved);
+    expect(await getPrepRecipe(production, prep.id)).toEqual(saved);
+    await expect(savePrepRecipe(production, prep.id, { yieldQuantity: "2.4", lines: [] })).rejects.toThrow(ForbiddenError);
+    expect(await getPrepRecipe(admin, prep.id)).toEqual(saved);
   });
 
   it("baker is refused on reading and saving", async () => {
-    const { admin, flour, dough } = await croissantKitchen();
+    const { admin, flour, prep } = await croissantKitchen();
     const baker: RequestContext = { ...admin, role: "baker" };
 
-    await expect(getDoughRecipe(baker, dough.id)).rejects.toThrow(ForbiddenError);
-    await expect(saveDoughRecipe(baker, dough.id, { yieldKg: "2", lines: [stock(flour.id, "1")] })).rejects.toThrow(
+    await expect(getPrepRecipe(baker, prep.id)).rejects.toThrow(ForbiddenError);
+    await expect(savePrepRecipe(baker, prep.id, { yieldQuantity: "2", lines: [stock(flour.id, "1")] })).rejects.toThrow(
       ForbiddenError,
     );
     await expect(listRecipeComponents(baker)).rejects.toThrow(ForbiddenError);
     await expect(whereUsed(baker, { componentKind: "stock_item", componentId: flour.id })).rejects.toThrow(ForbiddenError);
-    expect((await getDoughRecipe(admin, dough.id)).lines).toEqual([]);
+    expect((await getPrepRecipe(admin, prep.id)).lines).toEqual([]);
   });
 });
 
-describe("recipes: Dough Recipe tenant isolation", () => {
+describe("recipes: Prep Recipe tenant isolation", () => {
   it("Organization B can't read or save A's Recipes, or use A's Stock Items in its own", async () => {
-    const { admin: ctxA, flour, dough } = await croissantKitchen();
-    const saved = await saveDoughRecipe(ctxA, dough.id, { yieldKg: "2.4", lines: [stock(flour.id, "1000")] });
+    const { admin: ctxA, flour, prep } = await croissantKitchen();
+    const saved = await savePrepRecipe(ctxA, prep.id, { yieldQuantity: "2.4", lines: [stock(flour.id, "1000")] });
     const b = await createOrganizationWithAdmin({
       name: "Bakery B",
       slug: "bakery-b",
@@ -185,138 +185,138 @@ describe("recipes: Dough Recipe tenant isolation", () => {
       admin: { name: "Bob", email: "bob@b.test", password: "password-b-123" },
     });
     const ctxB: RequestContext = { ...b, role: "org_admin" };
-    const levain = await createDough(ctxB, { name: "Levain", yieldKg: "1" });
+    const levain = await createPrep(ctxB, { name: "Levain", yieldQuantity: "1" });
 
-    await expect(getDoughRecipe(ctxB, dough.id)).rejects.toThrow(NotFoundError);
-    await expect(saveDoughRecipe(ctxB, dough.id, { yieldKg: "9", lines: [] })).rejects.toThrow(NotFoundError);
-    await expect(saveDoughRecipe(ctxB, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500")] })).rejects.toThrow(
+    await expect(getPrepRecipe(ctxB, prep.id)).rejects.toThrow(NotFoundError);
+    await expect(savePrepRecipe(ctxB, prep.id, { yieldQuantity: "9", lines: [] })).rejects.toThrow(NotFoundError);
+    await expect(savePrepRecipe(ctxB, levain.id, { yieldQuantity: "1", lines: [stock(flour.id, "500")] })).rejects.toThrow(
       NotFoundError,
     );
     expect(await whereUsed(ctxB, { componentKind: "stock_item", componentId: flour.id })).toEqual({
-      doughs: [],
+      preps: [],
       products: [],
     });
 
-    expect(await getDoughRecipe(ctxA, dough.id)).toEqual(saved);
-    expect((await getDoughRecipe(ctxB, levain.id)).lines).toEqual([]);
+    expect(await getPrepRecipe(ctxA, prep.id)).toEqual(saved);
+    expect((await getPrepRecipe(ctxB, levain.id)).lines).toEqual([]);
   });
 });
 
-const doughLine = (id: string, quantity: string) => ({ componentKind: "dough" as const, componentId: id, quantity });
+const prepLine = (id: string, quantity: string) => ({ componentKind: "prep" as const, componentId: id, quantity });
 
-/** Flour, and three Doughs with no Recipes: Levain, Sourdough and Starter. */
+/** Flour, and three Preps with no Recipes: Levain, Sourdough and Starter. */
 async function sourdoughKitchen() {
   const admin = await bakery();
   const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
-  const levain = await createDough(admin, { name: "Levain", yieldKg: "1" });
-  const sourdough = await createDough(admin, { name: "Sourdough", yieldKg: "2" });
-  const starter = await createDough(admin, { name: "Starter", yieldKg: "0.5" });
+  const levain = await createPrep(admin, { name: "Levain", yieldQuantity: "1" });
+  const sourdough = await createPrep(admin, { name: "Sourdough", yieldQuantity: "2" });
+  const starter = await createPrep(admin, { name: "Starter", yieldQuantity: "0.5" });
   return { admin, flour, levain, sourdough, starter };
 }
 
-describe("recipes: nested Doughs", () => {
-  it("saves a Dough line in g next to Stock Item lines and reads it back exactly as entered", async () => {
+describe("recipes: nested Preps", () => {
+  it("saves a Prep line in g next to Stock Item lines and reads it back exactly as entered", async () => {
     const { admin, flour, levain, sourdough } = await sourdoughKitchen();
 
-    await saveDoughRecipe(admin, sourdough.id, {
-      yieldKg: "1.8",
-      lines: [stock(flour.id, "1000"), doughLine(levain.id, "300")],
+    await savePrepRecipe(admin, sourdough.id, {
+      yieldQuantity: "1.8",
+      lines: [stock(flour.id, "1000"), prepLine(levain.id, "300")],
     });
-    await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500")] });
+    await savePrepRecipe(admin, levain.id, { yieldQuantity: "1", lines: [stock(flour.id, "500")] });
 
-    expect(await getDoughRecipe(admin, sourdough.id)).toEqual({
-      yieldKg: "1.8",
+    expect(await getPrepRecipe(admin, sourdough.id)).toEqual({
+      yieldQuantity: "1.8",
       lines: [
         { componentKind: "stock_item", componentId: flour.id, name: "Flour", entryUnit: "g", quantity: "1000" },
-        { componentKind: "dough", componentId: levain.id, name: "Levain", entryUnit: "g", quantity: "300" },
+        { componentKind: "prep", componentId: levain.id, name: "Levain", entryUnit: "g", quantity: "300" },
       ],
     });
 
-    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "1.8", lines: [doughLine(levain.id, "2.5")] });
-    expect((await getDoughRecipe(admin, sourdough.id)).lines.map((l) => `${l.name} ${l.quantity} ${l.entryUnit}`)).toEqual([
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "1.8", lines: [prepLine(levain.id, "2.5")] });
+    expect((await getPrepRecipe(admin, sourdough.id)).lines.map((l) => `${l.name} ${l.quantity} ${l.entryUnit}`)).toEqual([
       "Levain 2.5 g",
     ]);
   });
 
-  it("refuses a Dough in its own Recipe and keeps the Recipe it had", async () => {
+  it("refuses a Prep in its own Recipe and keeps the Recipe it had", async () => {
     const { admin, flour, levain } = await sourdoughKitchen();
-    const before = await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500")] });
+    const before = await savePrepRecipe(admin, levain.id, { yieldQuantity: "1", lines: [stock(flour.id, "500")] });
 
     expect(
       await problemsOf(
-        saveDoughRecipe(admin, levain.id, { yieldKg: "1.2", lines: [stock(flour.id, "600"), doughLine(levain.id, "100")] }),
+        savePrepRecipe(admin, levain.id, { yieldQuantity: "1.2", lines: [stock(flour.id, "600"), prepLine(levain.id, "100")] }),
       ),
     ).toEqual(["Levain can't contain itself: Levain → Levain."]);
-    expect(await getDoughRecipe(admin, levain.id)).toEqual(before);
+    expect(await getPrepRecipe(admin, levain.id)).toEqual(before);
   });
 
   it("refuses levain → sourdough → levain and keeps the Recipe it had", async () => {
     const { admin, flour, levain, sourdough } = await sourdoughKitchen();
-    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
-    const before = await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500")] });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [prepLine(levain.id, "300")] });
+    const before = await savePrepRecipe(admin, levain.id, { yieldQuantity: "1", lines: [stock(flour.id, "500")] });
 
     expect(
       await problemsOf(
-        saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [stock(flour.id, "500"), doughLine(sourdough.id, "50")] }),
+        savePrepRecipe(admin, levain.id, { yieldQuantity: "1", lines: [stock(flour.id, "500"), prepLine(sourdough.id, "50")] }),
       ),
     ).toEqual(["Levain can't contain itself: Levain → Sourdough → Levain."]);
-    expect(await getDoughRecipe(admin, levain.id)).toEqual(before);
+    expect(await getPrepRecipe(admin, levain.id)).toEqual(before);
   });
 
   it("refuses starter → levain → sourdough → starter and keeps the Recipe it had", async () => {
     const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
-    await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [doughLine(starter.id, "100")] });
-    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
-    const before = await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "250")] });
+    await savePrepRecipe(admin, levain.id, { yieldQuantity: "1", lines: [prepLine(starter.id, "100")] });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [prepLine(levain.id, "300")] });
+    const before = await savePrepRecipe(admin, starter.id, { yieldQuantity: "0.5", lines: [stock(flour.id, "250")] });
 
     expect(
-      await problemsOf(saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [doughLine(sourdough.id, "10")] })),
+      await problemsOf(savePrepRecipe(admin, starter.id, { yieldQuantity: "0.5", lines: [prepLine(sourdough.id, "10")] })),
     ).toEqual(["Starter can't contain itself: Starter → Sourdough → Levain → Starter."]);
-    expect(await getDoughRecipe(admin, starter.id)).toEqual(before);
+    expect(await getPrepRecipe(admin, starter.id)).toEqual(before);
   });
 
-  it("allows the same Dough reached by two paths, which is not a cycle", async () => {
+  it("allows the same Prep reached by two paths, which is not a cycle", async () => {
     const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
-    await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "250")] });
-    await saveDoughRecipe(admin, levain.id, { yieldKg: "1", lines: [doughLine(starter.id, "100")] });
+    await savePrepRecipe(admin, starter.id, { yieldQuantity: "0.5", lines: [stock(flour.id, "250")] });
+    await savePrepRecipe(admin, levain.id, { yieldQuantity: "1", lines: [prepLine(starter.id, "100")] });
 
-    const saved = await saveDoughRecipe(admin, sourdough.id, {
-      yieldKg: "2",
-      lines: [doughLine(levain.id, "300"), doughLine(starter.id, "20")],
+    const saved = await savePrepRecipe(admin, sourdough.id, {
+      yieldQuantity: "2",
+      lines: [prepLine(levain.id, "300"), prepLine(starter.id, "20")],
     });
     expect(saved.lines.map((l) => l.name)).toEqual(["Levain", "Starter"]);
   });
 
-  it("refuses an inactive Dough and saves nothing", async () => {
+  it("refuses an inactive Prep and saves nothing", async () => {
     const { admin, flour, levain, sourdough } = await sourdoughKitchen();
-    await deactivateDough(admin, levain.id);
+    await deactivatePrep(admin, levain.id);
 
     expect(
       await problemsOf(
-        saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [stock(flour.id, "1000"), doughLine(levain.id, "300")] }),
+        savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [stock(flour.id, "1000"), prepLine(levain.id, "300")] }),
       ),
     ).toEqual(["Levain is inactive and can't be added to a Recipe."]);
-    expect((await getDoughRecipe(admin, sourdough.id)).lines).toEqual([]);
+    expect((await getPrepRecipe(admin, sourdough.id)).lines).toEqual([]);
   });
 
-  it("refuses to deactivate a Dough used in Dough Recipes, naming them, and allows it once the lines are removed", async () => {
+  it("refuses to deactivate a Prep used in Prep Recipes, naming them, and allows it once the lines are removed", async () => {
     const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
-    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
-    await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "100"), doughLine(levain.id, "50")] });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [prepLine(levain.id, "300")] });
+    await savePrepRecipe(admin, starter.id, { yieldQuantity: "0.5", lines: [stock(flour.id, "100"), prepLine(levain.id, "50")] });
 
-    await expect(deactivateDough(admin, levain.id)).rejects.toThrow(
+    await expect(deactivatePrep(admin, levain.id)).rejects.toThrow(
       new ValidationError("Levain is used in the Recipes of Sourdough and Starter. Remove it from them before deactivating it."),
     );
-    expect(await getDough(admin, levain.id)).toMatchObject({ active: true });
+    expect(await getPrep(admin, levain.id)).toMatchObject({ active: true });
 
-    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [stock(flour.id, "1000")] });
-    await saveDoughRecipe(admin, starter.id, { yieldKg: "0.5", lines: [stock(flour.id, "100")] });
-    expect(await deactivateDough(admin, levain.id)).toMatchObject({ active: false });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [stock(flour.id, "1000")] });
+    await savePrepRecipe(admin, starter.id, { yieldQuantity: "0.5", lines: [stock(flour.id, "100")] });
+    expect(await deactivatePrep(admin, levain.id)).toMatchObject({ active: false });
   });
 
-  it("Organization B can't use A's Doughs in its own Recipes, and A's Recipes are untouched", async () => {
+  it("Organization B can't use A's Preps in its own Recipes, and A's Recipes are untouched", async () => {
     const { admin: ctxA, levain, sourdough } = await sourdoughKitchen();
-    const savedA = await saveDoughRecipe(ctxA, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
+    const savedA = await savePrepRecipe(ctxA, sourdough.id, { yieldQuantity: "2", lines: [prepLine(levain.id, "300")] });
     const b = await createOrganizationWithAdmin({
       name: "Bakery B",
       slug: "bakery-b",
@@ -324,40 +324,40 @@ describe("recipes: nested Doughs", () => {
       admin: { name: "Bob", email: "bob@b.test", password: "password-b-123" },
     });
     const ctxB: RequestContext = { ...b, role: "org_admin" };
-    const rye = await createDough(ctxB, { name: "Rye", yieldKg: "1" });
+    const rye = await createPrep(ctxB, { name: "Rye", yieldQuantity: "1" });
 
-    await expect(saveDoughRecipe(ctxB, rye.id, { yieldKg: "1", lines: [doughLine(levain.id, "300")] })).rejects.toThrow(
+    await expect(savePrepRecipe(ctxB, rye.id, { yieldQuantity: "1", lines: [prepLine(levain.id, "300")] })).rejects.toThrow(
       NotFoundError,
     );
-    await expect(saveDoughRecipe(ctxA, sourdough.id, { yieldKg: "2", lines: [doughLine(rye.id, "300")] })).rejects.toThrow(
+    await expect(savePrepRecipe(ctxA, sourdough.id, { yieldQuantity: "2", lines: [prepLine(rye.id, "300")] })).rejects.toThrow(
       NotFoundError,
     );
     expect((await listRecipeComponents(ctxB)).map((c) => c.name)).toEqual(["Rye"]);
-    expect(await whereUsed(ctxB, { componentKind: "dough", componentId: levain.id })).toEqual({ doughs: [], products: [] });
+    expect(await whereUsed(ctxB, { componentKind: "prep", componentId: levain.id })).toEqual({ preps: [], products: [] });
 
-    expect((await getDoughRecipe(ctxB, rye.id)).lines).toEqual([]);
-    expect(await getDoughRecipe(ctxA, sourdough.id)).toEqual(savedA);
+    expect((await getPrepRecipe(ctxB, rye.id)).lines).toEqual([]);
+    expect(await getPrepRecipe(ctxA, sourdough.id)).toEqual(savedA);
   });
 
-  it("offers active Stock Items and active Doughs by name, leaving out the Dough being edited", async () => {
+  it("offers active Stock Items and active Preps by name, leaving out the Prep being edited", async () => {
     const { admin, flour, levain, sourdough, starter } = await sourdoughKitchen();
-    await deactivateDough(admin, starter.id);
+    await deactivatePrep(admin, starter.id);
 
-    expect(await listRecipeComponents(admin, { forDoughId: sourdough.id })).toEqual([
+    expect(await listRecipeComponents(admin, { forPrepId: sourdough.id })).toEqual([
       { componentKind: "stock_item", componentId: flour.id, name: "Flour", entryUnit: "g" },
-      { componentKind: "dough", componentId: levain.id, name: "Levain", entryUnit: "g" },
+      { componentKind: "prep", componentId: levain.id, name: "Levain", entryUnit: "g" },
     ]);
     expect((await listRecipeComponents(admin)).map((c) => c.name)).toEqual(["Flour", "Levain", "Sourdough"]);
   });
 
   it("lists a loop together with the other problems in the same save", async () => {
     const { admin, levain, sourdough } = await sourdoughKitchen();
-    await saveDoughRecipe(admin, sourdough.id, { yieldKg: "2", lines: [doughLine(levain.id, "300")] });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [prepLine(levain.id, "300")] });
 
     expect(
-      await problemsOf(saveDoughRecipe(admin, levain.id, { yieldKg: "-1", lines: [doughLine(sourdough.id, "0.05")] })),
+      await problemsOf(savePrepRecipe(admin, levain.id, { yieldQuantity: "-1", lines: [prepLine(sourdough.id, "0.05")] })),
     ).toEqual([
-      "A Dough's yield is a weight in kg greater than 0, with at most 3 decimals.",
+      "A Prep's yield is a weight in kg greater than 0, with at most 3 decimals.",
       "Sourdough: the quantity is a number of g greater than 0, with at most 1 decimal.",
       "Levain can't contain itself: Levain → Sourdough → Levain.",
     ]);
@@ -366,7 +366,7 @@ describe("recipes: nested Doughs", () => {
 
 describe("recipes: a deactivation racing a Recipe save", () => {
   it("waits for a save in progress and then refuses, naming the Recipe that now uses the Stock Item", async () => {
-    const { admin, flour, dough } = await croissantKitchen();
+    const { admin, flour, prep } = await croissantKitchen();
     let commit!: () => void;
     const committed = new Promise<void>((resolve) => (commit = resolve));
     let locked!: () => void;
@@ -375,7 +375,7 @@ describe("recipes: a deactivation racing a Recipe save", () => {
     // A save that has passed its checks under the lock but not yet committed.
     const save = getDb().transaction(async (tx) => {
       await lockRecipeGraph(tx, admin);
-      await replaceLines(tx, admin, { doughId: dough.id }, [
+      await replaceLines(tx, admin, { prepId: prep.id }, [
         { componentKind: "stock_item", componentId: flour.id, quantity: "1" },
       ]);
       locked();

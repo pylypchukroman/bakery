@@ -54,7 +54,7 @@ export function RecipeLinesField({ lines, components }: { lines: RecipeLine[]; c
                 name="component"
                 value={row.component}
                 onChange={(e) => change(row.key, { component: e.target.value })}
-                aria-label={`Line ${index + 1}: Stock Item or Dough`}
+                aria-label={`Line ${index + 1}: Stock Item or Prep`}
                 className="w-56"
               >
                 {groups.map((group) => (

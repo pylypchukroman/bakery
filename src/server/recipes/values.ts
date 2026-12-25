@@ -1,11 +1,15 @@
 /** Recipe vocabulary with no database code, so pages and client forms can import it too. */
 
-/** What a Recipe line uses: a Stock Item, or another Dough. */
-export const COMPONENT_KINDS = ["stock_item", "dough"] as const;
+/** What a Prep is: a label only, never a limit on which Prep may contain which. */
+export const PREP_TYPES = ["dough", "pastry", "cream", "sauce", "filling", "glaze", "other"] as const;
+export type PrepType = (typeof PREP_TYPES)[number];
+
+/** What a Recipe line uses: a Stock Item, or another Prep. */
+export const COMPONENT_KINDS = ["stock_item", "prep"] as const;
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 
 /** Each component kind's name, as messages and the Recipe form show it. */
-export const COMPONENT_KIND_NAMES: Record<ComponentKind, string> = { stock_item: "Stock Item", dough: "Dough" };
+export const COMPONENT_KIND_NAMES: Record<ComponentKind, string> = { stock_item: "Stock Item", prep: "Prep" };
 
 /**
  * The "kind:id" text that names one component: a Recipe form's `component` value, and
@@ -20,7 +24,7 @@ export function parseComponentKey(key: string): { componentKind: string; compone
   return { componentKind, componentId };
 }
 
-/** The unit a line is typed and shown in: g for kg Stock Items and Doughs, ml for l, each for each. */
+/** The unit a line is typed and shown in: g for kg Stock Items and Preps, ml for l, each for each. */
 export type EntryUnit = "g" | "ml" | "each";
 
 /** One line of a Recipe as shown: its quantity is the text entered, in `entryUnit`. */

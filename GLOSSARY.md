@@ -58,12 +58,16 @@ _Avoid_: Requirement, need
 A baked good the bakery sells to Customers, such as a sourdough loaf or a croissant.
 _Avoid_: Item, SKU, good
 
-**Dough**:
-An intermediate the bakery mixes and then uses in Products, such as croissant dough, levain or almond cream; a Dough may contain other Doughs.
-_Avoid_: Base, batter, pre-ferment (for the general concept)
+**Prep**:
+Anything the bakery makes and then uses in other Recipes, such as croissant dough, levain, almond cream or caramel sauce; a Prep may contain Stock Items and other Preps.
+_Avoid_: Dough (except as a Prep type), intermediate, base, semi-finished, sub-recipe
+
+**Prep type**:
+What a Prep is, from a fixed list: Dough, Pastry, Cream, Sauce, Filling, Glaze or Other. A label only: it never limits which Prep may contain which.
+_Avoid_: Category, kind
 
 **Recipe**:
-The quantities of Stock Items and Doughs for a batch of a Dough, with the weight the batch yields, or for one unit of a Product.
+The quantities of Stock Items and Preps for a batch of a Prep, with the quantity the batch yields, or for one unit of a Product.
 _Avoid_: Formula, BOM
 
 **Production Buffer**:

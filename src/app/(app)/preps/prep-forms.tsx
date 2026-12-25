@@ -8,19 +8,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TableCell, TableRow } from "@/components/ui/table";
-import type { Dough } from "@/server/recipes";
-import { createDoughAction, renameDoughAction, setDoughActiveAction, setDoughYieldAction } from "./actions";
+import type { Prep } from "@/server/recipes";
+import { createPrepAction, renamePrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
 
-export function CreateDoughForm() {
-  const [error, action, pending] = useActionState(createDoughAction, null);
+export function CreatePrepForm() {
+  const [error, action, pending] = useActionState(createPrepAction, null);
   return (
     <form action={action} className="flex flex-wrap items-end gap-2">
       <Label>
-        New Dough <Input name="name" required className="w-56" />
+        New Prep <Input name="name" required className="w-56" />
       </Label>
       <Label>
         Batch yields (kg)
-        <Input name="yieldKg" required inputMode="decimal" className="w-28" />
+        <Input name="yieldQuantity" required inputMode="decimal" className="w-28" />
       </Label>
       <Button type="submit" disabled={pending}>
         Add
@@ -34,15 +34,15 @@ export function CreateDoughForm() {
   );
 }
 
-export function DoughRow({ dough }: { dough: Dough }) {
-  const [renameError, rename, renaming] = useActionState(renameDoughAction, null);
-  const [yieldError, setYield, settingYield] = useActionState(setDoughYieldAction, null);
-  const [toggleError, toggle, toggling] = useActionState(setDoughActiveAction, null);
+export function PrepRow({ prep }: { prep: Prep }) {
+  const [renameError, rename, renaming] = useActionState(renamePrepAction, null);
+  const [yieldError, setYield, settingYield] = useActionState(setPrepYieldAction, null);
+  const [toggleError, toggle, toggling] = useActionState(setPrepActiveAction, null);
   const error = renameError ?? yieldError ?? toggleError;
   return (
     <TableRow>
       <TableCell>
-        <Link href={`/doughs/${dough.id}`}>{dough.name}</Link>
+        <Link href={`/preps/${prep.id}`}>{prep.name}</Link>
         {error && (
           <StatusText tone="error" role="alert" className="mt-1">
             {error}
@@ -51,11 +51,11 @@ export function DoughRow({ dough }: { dough: Dough }) {
       </TableCell>
       <TableCell>
         <form action={setYield} className="flex gap-2">
-          <input type="hidden" name="id" value={dough.id} />
+          <input type="hidden" name="id" value={prep.id} />
           <Input
-            name="yieldKg"
-            defaultValue={dough.yieldKg}
-            aria-label={`Batch yield of ${dough.name} in kg`}
+            name="yieldQuantity"
+            defaultValue={prep.yieldQuantity}
+            aria-label={`Batch yield of ${prep.name} in kg`}
             required
             inputMode="decimal"
             className="w-28"
@@ -66,22 +66,22 @@ export function DoughRow({ dough }: { dough: Dough }) {
         </form>
       </TableCell>
       <TableCell>
-        <ActiveBadge active={dough.active} />
+        <ActiveBadge active={prep.active} />
       </TableCell>
       <TableCell>
         <div className="flex flex-wrap gap-2">
           <form action={rename} className="flex gap-2">
-            <input type="hidden" name="id" value={dough.id} />
-            <Input name="name" defaultValue={dough.name} aria-label={`New name for ${dough.name}`} required className="w-56" />
+            <input type="hidden" name="id" value={prep.id} />
+            <Input name="name" defaultValue={prep.name} aria-label={`New name for ${prep.name}`} required className="w-56" />
             <Button type="submit" variant="outline" disabled={renaming}>
               Rename
             </Button>
           </form>
           <form action={toggle}>
-            <input type="hidden" name="id" value={dough.id} />
-            <input type="hidden" name="active" value={String(!dough.active)} />
+            <input type="hidden" name="id" value={prep.id} />
+            <input type="hidden" name="active" value={String(!prep.active)} />
             <Button type="submit" variant="outline" disabled={toggling}>
-              {dough.active ? "Deactivate" : "Reactivate"}
+              {prep.active ? "Deactivate" : "Reactivate"}
             </Button>
           </form>
         </div>
