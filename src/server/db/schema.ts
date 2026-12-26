@@ -10,6 +10,7 @@ import {
   pgEnum,
   pgTable,
   text,
+  time,
   timestamp,
   unique,
   uniqueIndex,
@@ -456,4 +457,33 @@ export const importBatch = pgTable(
     dateTo: date("date_to", { mode: "string" }),
   },
   (t) => [index("import_batch_organization_imported_at_idx").on(t.organizationId, t.importedAt)],
+);
+
+/**
+ * Purchasing: a business the bakery buys Stock Items from. `nameKey` is the name normalised by
+ * `nameKey()` in src/server/catalog/names.ts; uniqueness per Organization is on it.
+ * `deliveryWeekdays` are ISO weekdays (1 = Monday … 7 = Sunday). The order deadline for a delivery
+ * is `deadlineDaysBefore` days earlier at `deadlineTime`, in the Organization's timezone.
+ */
+export const supplier = pgTable(
+  "supplier",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    active: boolean("active").notNull().default(true),
+    deliveryWeekdays: integer("delivery_weekdays").array().notNull().default(sql`'{}'::integer[]`),
+    deadlineDaysBefore: integer("deadline_days_before").notNull().default(1),
+    deadlineTime: time("deadline_time").notNull().default("14:00"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("supplier_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    check("supplier_delivery_weekdays_valid", sql`${t.deliveryWeekdays} <@ array[1,2,3,4,5,6,7]`),
+    check("supplier_deadline_days_before_not_negative", sql`${t.deadlineDaysBefore} >= 0`),
+  ],
 );
