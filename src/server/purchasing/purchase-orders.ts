@@ -6,9 +6,9 @@ import { isRealDate, todayIn } from "../dates";
 import { NotFoundError, ValidationError } from "../errors";
 import { getOrganization } from "../organizations";
 import { requireRole, type RequestContext } from "../request-context";
-import { plainDecimal } from "../stock/decimals";
-import { UNIT_DECIMALS, type StockUnit } from "../stock/values";
-import { getSupplier } from "./suppliers";
+import { parseQuantity, plainDecimal, UNIT_DECIMALS, type StockUnit } from "../stock";
+import { getActiveSupplier } from "./suppliers";
+import { PURCHASING_ROLES } from "./values";
 
 export type PurchaseOrderLine = { stockItemId: string; name: string; unit: StockUnit; quantity: string };
 
@@ -62,17 +62,14 @@ export type ReceiptInput = {
 /** How many received Purchase Orders the received list shows, latest first. */
 const RECENTLY_RECEIVED = 20;
 
-/** Who records and sees Purchase Orders. Bakers see none of purchasing. */
-const PURCHASE_ROLES = ["org_admin", "production"] as const;
-
 /** Records a new open Purchase Order for one Supplier. */
 export async function createPurchaseOrder(
   ctx: RequestContext,
   input: { supplierId: string } & PurchaseOrderLinesInput,
 ): Promise<{ id: string }> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   assertDate(input.expectedDeliveryDate);
-  await assertOrderable(ctx, input.supplierId);
+  await getActiveSupplier(ctx, input.supplierId, "ordered from");
   const id = randomUUID();
   await getDb().transaction(async (tx) => {
     await tx.insert(purchaseOrder).values({
@@ -95,9 +92,9 @@ export async function createReceivedPurchaseOrder(
   input: { supplierId: string } & ReceiptInput,
   now: Date = new Date(),
 ): Promise<{ id: string }> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   const receivedDate = await checkedReceivedDate(ctx, input.receivedDate, now);
-  await assertOrderable(ctx, input.supplierId);
+  await getActiveSupplier(ctx, input.supplierId, "ordered from");
   const id = randomUUID();
   await getDb().transaction(async (tx) => {
     await tx.insert(purchaseOrder).values({
@@ -114,7 +111,7 @@ export async function createReceivedPurchaseOrder(
 
 /** An open Purchase Order of the caller's Organization. */
 export async function getPurchaseOrder(ctx: RequestContext, id: string): Promise<PurchaseOrder> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   const [order] = await openOrders(ctx, getDb(), eq(purchaseOrder.id, id));
   if (!order) throw new NotFoundError("Purchase Order");
   return order;
@@ -122,13 +119,13 @@ export async function getPurchaseOrder(ctx: RequestContext, id: string): Promise
 
 /** The Organization's open Purchase Orders, by expected delivery date, then Supplier. */
 export async function listOpenPurchaseOrders(ctx: RequestContext): Promise<PurchaseOrder[]> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   return openOrders(ctx, getDb());
 }
 
 /** Replaces the expected date and lines of an open Purchase Order; a received one is refused. */
 export async function updatePurchaseOrder(ctx: RequestContext, id: string, input: PurchaseOrderLinesInput): Promise<void> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   assertDate(input.expectedDeliveryDate);
   await getDb().transaction(async (tx) => {
     await lockOpen(ctx, tx, id);
@@ -143,7 +140,7 @@ export async function updatePurchaseOrder(ctx: RequestContext, id: string, input
 
 /** Deletes an open Purchase Order and its lines: it no longer counts as on its way. A received one is refused. */
 export async function deletePurchaseOrder(ctx: RequestContext, id: string): Promise<void> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   await getDb().transaction(async (tx) => {
     await lockOpen(ctx, tx, id);
     await tx.delete(purchaseOrder).where(eq(purchaseOrder.id, id));
@@ -160,7 +157,7 @@ export async function receivePurchaseOrder(
   input: ReceiptInput,
   now: Date = new Date(),
 ): Promise<void> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   const receivedDate = await checkedReceivedDate(ctx, input.receivedDate, now);
   await getDb().transaction(async (tx) => {
     await lockOpen(ctx, tx, id);
@@ -192,7 +189,7 @@ export async function receivePurchaseOrder(
 
 /** The Organization's most recently received Purchase Orders, latest received first. */
 export async function listReceivedPurchaseOrders(ctx: RequestContext): Promise<ReceivedPurchaseOrder[]> {
-  requireRole(ctx, ...PURCHASE_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   const db = getDb();
   const orders = await db
     .select({
@@ -207,20 +204,14 @@ export async function listReceivedPurchaseOrders(ctx: RequestContext): Promise<R
     .where(and(eq(purchaseOrder.organizationId, ctx.organizationId), isNotNull(purchaseOrder.receivedDate)))
     .orderBy(desc(purchaseOrder.receivedDate), desc(purchaseOrder.updatedAt))
     .limit(RECENTLY_RECEIVED);
-  const lines = await linesOf(db, orders.map((o) => o.id));
-  return orders.map((order) => ({
-    ...order,
-    receivedDate: order.receivedDate ?? "",
-    lines: lines
-      .filter((line) => line.purchaseOrderId === order.id)
-      .map((line) => ({
-        stockItemId: line.stockItemId,
-        name: line.name,
-        unit: line.unit,
-        orderedQuantity: plainDecimal(line.orderedQuantity),
-        receivedQuantity: plainDecimal(line.receivedQuantity ?? "0"),
-      })),
+  const withLines = await attachLines(db, orders, (line) => ({
+    stockItemId: line.stockItemId,
+    name: line.name,
+    unit: line.unit,
+    orderedQuantity: plainDecimal(line.orderedQuantity),
+    receivedQuantity: plainDecimal(line.receivedQuantity ?? "0"),
   }));
+  return withLines.map((order) => ({ ...order, receivedDate: order.receivedDate ?? "" }));
 }
 
 /** The received date given, or today in the Organization's timezone; refused when not a real date or in the future. */
@@ -266,6 +257,21 @@ async function linesOf(db: Queryable, purchaseOrderIds: string[]) {
     .orderBy(asc(stockItem.nameKey));
 }
 
+type StoredLine = Awaited<ReturnType<typeof linesOf>>[number];
+
+/** Each Purchase Order with its lines, by Stock Item name, each line shaped by `toLine`. */
+async function attachLines<O extends { id: string }, L>(
+  db: Queryable,
+  orders: O[],
+  toLine: (line: StoredLine) => L,
+): Promise<(O & { lines: L[] })[]> {
+  const lines = await linesOf(db, orders.map((o) => o.id));
+  return orders.map((order) => ({
+    ...order,
+    lines: lines.filter((line) => line.purchaseOrderId === order.id).map(toLine),
+  }));
+}
+
 /** Open Purchase Orders matching `where`, with their Supplier's name and their lines. */
 async function openOrders(ctx: RequestContext, db: Queryable, where?: SQL): Promise<PurchaseOrder[]> {
   const orders = await db
@@ -279,25 +285,12 @@ async function openOrders(ctx: RequestContext, db: Queryable, where?: SQL): Prom
     .innerJoin(supplier, eq(supplier.id, purchaseOrder.supplierId))
     .where(and(where, eq(purchaseOrder.organizationId, ctx.organizationId), isNull(purchaseOrder.receivedDate)))
     .orderBy(asc(purchaseOrder.expectedDeliveryDate), asc(supplier.nameKey), asc(purchaseOrder.createdAt));
-  if (orders.length === 0) return [];
-  const lines = await linesOf(db, orders.map((o) => o.id));
-  return orders.map((order) => ({
-    ...order,
-    lines: lines
-      .filter((line) => line.purchaseOrderId === order.id)
-      .map((line) => ({
-        stockItemId: line.stockItemId,
-        name: line.name,
-        unit: line.unit,
-        quantity: plainDecimal(line.orderedQuantity),
-      })),
+  return attachLines(db, orders, (line) => ({
+    stockItemId: line.stockItemId,
+    name: line.name,
+    unit: line.unit,
+    quantity: plainDecimal(line.orderedQuantity),
   }));
-}
-
-/** The caller's Supplier, refused when inactive. */
-async function assertOrderable(ctx: RequestContext, supplierId: string) {
-  const orderedFrom = await getSupplier(ctx, supplierId);
-  if (!orderedFrom.active) throw new ValidationError(`${orderedFrom.name} is inactive and can't be ordered from.`);
 }
 
 function assertDate(date: string) {
@@ -355,9 +348,3 @@ async function insertLines(
   );
 }
 
-/** A quantity written as plain digits with at most `places` decimals, more than 0 unless `zero` allows it; else null. */
-function parseQuantity(raw: string, places: number, allow: { zero: boolean }): string | null {
-  const text = raw.trim();
-  const pattern = new RegExp(`^\\d{1,9}(\\.\\d{1,${places}})?$`);
-  return pattern.test(text) && (allow.zero || Number(text) > 0) ? text : null;
-}

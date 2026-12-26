@@ -6,8 +6,11 @@ import { stockItem, supplier } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { ROLES } from "../organizations/roles";
 import { assertNotInRecipes } from "../recipes";
+// Deep imports, not the purchasing index: purchasing imports stock, and these two files don't.
+import { getActiveSupplier } from "../purchasing/suppliers";
+import { canSeePurchasing } from "../purchasing/values";
 import { requireRole, type RequestContext } from "../request-context";
-import { plainDecimal } from "./decimals";
+import { parseQuantity, plainDecimal } from "./decimals";
 import { isStockItemKind, isStockUnit, UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 
 export type StockItem = {
@@ -16,13 +19,13 @@ export type StockItem = {
   kind: StockItemKind;
   unit: StockUnit;
   active: boolean;
-  /** The preferred Supplier the Purchase List orders this from, or null. */
+  /** The preferred Supplier the Purchase List orders this from, or null (always for a baker). */
   supplierId: string | null;
   supplierName: string | null;
-  /** One pack, in `unit`, or null when not set. */
+  /** One pack, in `unit`, or null when not set (always for a baker). */
   packSize: string | null;
-  /** The minimum to keep on the shelves, in `unit`. */
-  safetyStock: string;
+  /** The minimum to keep on the shelves, in `unit`; null only for a baker, who sees none of purchasing. */
+  safetyStock: string | null;
 };
 
 export type StockItemPurchasing = {
@@ -50,8 +53,14 @@ function select(db: Queryable = getDb()) {
   return db.select(columns).from(stockItem).leftJoin(supplier, eq(supplier.id, stockItem.preferredSupplierId));
 }
 
-/** Decimals as stored ("25.0000") written plainly ("25"). */
-function toStockItem(row: StockItem): StockItem {
+type Row = Omit<StockItem, "safetyStock"> & { safetyStock: string };
+
+/**
+ * Decimals as stored ("25.0000") written plainly ("25"). A baker sees none of purchasing, so
+ * the preferred Supplier, pack size and Safety Stock read as null for them.
+ */
+function toStockItem(ctx: RequestContext, row: Row): StockItem {
+  if (!canSeePurchasing(ctx.role)) return { ...row, supplierId: null, supplierName: null, packSize: null, safetyStock: null };
   return {
     ...row,
     packSize: row.packSize === null ? null : plainDecimal(row.packSize),
@@ -65,7 +74,7 @@ export async function listStockItems(ctx: RequestContext): Promise<StockItem[]> 
   const rows = await select()
     .where(eq(stockItem.organizationId, ctx.organizationId))
     .orderBy(asc(stockItem.nameKey));
-  return rows.map(toStockItem);
+  return rows.map((row) => toStockItem(ctx, row));
 }
 
 export async function getStockItem(ctx: RequestContext, id: string): Promise<StockItem> {
@@ -76,7 +85,7 @@ export async function getStockItem(ctx: RequestContext, id: string): Promise<Sto
 async function read(ctx: RequestContext, id: string, db: Queryable = getDb()): Promise<StockItem> {
   const [row] = await select(db).where(own(ctx, id));
   if (!row) throw new NotFoundError("Stock Item");
-  return toStockItem(row);
+  return toStockItem(ctx, row);
 }
 
 /** The unit is chosen here and never changes: Stock Counts and Recipes keep quantities in it. */
@@ -146,28 +155,14 @@ export async function setStockItemPurchasing(
   requireRole(ctx, "org_admin");
   const item = await read(ctx, id);
   const places = UNIT_DECIMALS[item.unit];
-  const packSize = input.packSize === null ? null : parseQuantity(input.packSize, places);
-  if (input.packSize !== null && (packSize === null || Number(packSize) === 0)) {
-    throw badQuantity("The pack size", "more than 0", item.unit, places);
-  }
-  const safetyStock = parseQuantity(input.safetyStock, places);
+  const packSize = input.packSize === null ? null : parseQuantity(input.packSize, places, { zero: false });
+  if (input.packSize !== null && packSize === null) throw badQuantity("The pack size", "more than 0", item.unit, places);
+  const safetyStock = parseQuantity(input.safetyStock, places, { zero: true });
   if (safetyStock === null) throw badQuantity("The Safety Stock", "0 or more", item.unit, places);
   if (input.supplierId !== null && input.supplierId !== item.supplierId) {
-    const [found] = await getDb()
-      .select({ name: supplier.name, active: supplier.active })
-      .from(supplier)
-      .where(and(eq(supplier.id, input.supplierId), eq(supplier.organizationId, ctx.organizationId)));
-    if (!found) throw new NotFoundError("Supplier");
-    if (!found.active) throw new ValidationError(`${found.name} is inactive and can't be chosen as a Supplier.`);
+    await getActiveSupplier(ctx, input.supplierId, "chosen as a Supplier");
   }
   return update(ctx, id, { preferredSupplierId: input.supplierId, packSize, safetyStock });
-}
-
-/** A quantity of 0 or more written as plain digits with at most `places` decimals, else null. */
-function parseQuantity(raw: string, places: number): string | null {
-  const text = raw.trim();
-  const pattern = new RegExp(`^\\d{1,9}(\\.\\d{1,${places}})?$`);
-  return pattern.test(text) ? text : null;
 }
 
 function badQuantity(what: string, range: string, unit: StockUnit, places: number): ValidationError {

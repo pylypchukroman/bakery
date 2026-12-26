@@ -35,7 +35,7 @@ export function CreateSupplierForm() {
   );
 }
 
-/** An editable Supplier row: name, delivery days and order deadline, status. */
+/** An editable Supplier row: name, delivery days and Order Deadline, status. */
 export function SupplierRow({ supplier }: { supplier: Supplier }) {
   const [renameError, rename, renaming] = useActionState(renameSupplierAction, null);
   const [scheduleError, schedule, scheduling] = useActionState(setSupplierScheduleAction, null);
@@ -91,7 +91,7 @@ export function SupplierRow({ supplier }: { supplier: Supplier }) {
               type="time"
               name="deadlineTime"
               defaultValue={supplier.deadlineTime}
-              aria-label={`Order deadline time for ${supplier.name}`}
+              aria-label={`Order Deadline time for ${supplier.name}`}
               required
               className="w-28"
             />

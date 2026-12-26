@@ -25,10 +25,12 @@ export {
 } from "./stock-counts";
 export { listStockLevels, type StockLevel } from "./levels";
 export { HORIZON_DAYS, listStockOnHand, type Remaining, type StockItemOnHand, type StockOnHand } from "./stock-on-hand";
+export { Dec, parseQuantity, plainDecimal } from "./decimals";
 export {
   STOCK_ITEM_KIND_LABELS,
   STOCK_ITEM_KINDS,
   STOCK_UNITS,
+  UNIT_DECIMALS,
   type StockItemKind,
   type StockUnit,
 } from "./values";

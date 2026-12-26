@@ -1,5 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { getAuth } from "../auth";
+import { isTimeOfDay, type DaysBeforeAt } from "../dates";
 import { getDb } from "../db/client";
 import { member, organization, organizationSettings, user } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
@@ -37,7 +38,7 @@ export async function updateTimezone(ctx: RequestContext, timezone: string): Pro
 }
 
 /** When the Orders for a Delivery Date become final: `daysBefore` it at `time` (HH:MM), in the Organization's timezone. */
-export type OrderCutoff = { daysBefore: number; time: string };
+export type OrderCutoff = DaysBeforeAt;
 
 /** The Organization's Order Cutoff. Every role may read it. */
 export async function getOrderCutoff(ctx: RequestContext): Promise<OrderCutoff> {
@@ -59,7 +60,7 @@ export async function updateOrderCutoff(ctx: RequestContext, cutoff: OrderCutoff
   if (!Number.isInteger(cutoff.daysBefore) || cutoff.daysBefore < 0 || cutoff.daysBefore > MAX_CUTOFF_DAYS) {
     throw new ValidationError(`Order Cutoff days before must be a whole number from 0 to ${MAX_CUTOFF_DAYS}.`);
   }
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(cutoff.time)) {
+  if (!isTimeOfDay(cutoff.time)) {
     throw new ValidationError("Order Cutoff time must be a time of day, HH:MM.");
   }
   await getDb()

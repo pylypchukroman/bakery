@@ -150,7 +150,7 @@ export function StockItemRow({
           <Input
             form={formId}
             name="safetyStock"
-            defaultValue={item.safetyStock}
+            defaultValue={item.safetyStock ?? ""}
             inputMode="decimal"
             required
             aria-label={`Safety Stock of ${item.name}, ${item.unit}`}

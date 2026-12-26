@@ -1,9 +1,9 @@
 import { and, eq, gte, lte, min } from "drizzle-orm";
-import { addDays, isRealDate, nowIn } from "../dates";
+import { addDays, hasPassed, isRealDate, nowIn } from "../dates";
 import { getDb } from "../db/client";
 import { order, orderLine, product } from "../db/schema";
 import { ValidationError } from "../errors";
-import { getOrderCutoff, getOrganization, type OrderCutoff } from "../organizations";
+import { getOrderCutoff, getOrganization } from "../organizations";
 import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
 
@@ -13,9 +13,9 @@ import { requireRole, type RequestContext } from "../request-context";
 // estimate and big early Orders are never cut.
 //
 // The Forecast of a Product on a date is the sum over Customers of the median of that Customer's
-// quantity on the same weekday over the last 6 weeks. A week without an Order counts as 0; weeks
-// before the Organization's first Order, or not yet delivered, are left out rather than counted
-// as 0, so a new bakery's Forecast isn't dragged to zero. An even number of weeks takes the mean
+// quantity on the 6 most recent same weekdays on or before today, so a date two weeks ahead still
+// has 6 weeks of history. A week without an Order counts as 0; weeks before the Organization's
+// first Order are left out rather than counted as 0, so a new bakery's Forecast isn't dragged to zero. An even number of weeks takes the mean
 // of the middle two, so a Forecast can be a half. Only active Products are forecast. Exceptional
 // Days and Forecast Overrides come with the full Forecast phase.
 
@@ -52,7 +52,8 @@ export async function listDemand(ctx: RequestContext, range: DemandRange, at: Da
   const now = nowIn(timezone, at);
   const db = getDb();
 
-  const historyFrom = addDays(range.from, -7 * FORECAST_WEEKS);
+  // The oldest week any date can use: 6 weeks back from the earlier of the range's start and today.
+  const historyFrom = addDays(range.from < now.date ? range.from : now.date, -7 * FORECAST_WEEKS);
   const [lines, [first], active] = await Promise.all([
     db
       .select({ customerId: order.customerId, productId: orderLine.productId, date: order.deliveryDate, quantity: orderLine.quantity })
@@ -76,7 +77,7 @@ export async function listDemand(ctx: RequestContext, range: DemandRange, at: Da
 
   const result: DemandEntry[] = [];
   for (const date of dates) {
-    const final = isFinal(date, cutoff, now);
+    const final = hasPassed(date, cutoff, now); // past the Order Cutoff: its Orders are final
     const weeks = final ? [] : historyWeeks(date, now.date, firstOrderDate);
     const productIds = new Set([...active.map((p) => p.id), ...[...ordered.keys()].filter((k) => k.endsWith(`|${date}`)).map((k) => k.split("|")[0])]);
     for (const productId of [...productIds].sort()) {
@@ -104,18 +105,18 @@ function datesIn({ from, to }: DemandRange): string[] {
   return dates;
 }
 
-/** Whether the Order Cutoff for a Delivery Date has passed: its Orders are final. */
-function isFinal(date: string, cutoff: OrderCutoff, now: { date: string; time: string }): boolean {
-  return `${addDays(date, -cutoff.daysBefore)} ${cutoff.time}` <= `${now.date} ${now.time}`;
-}
-
-/** The same weekday in each of the last 6 weeks before `date`, leaving out weeks not yet delivered or before the first Order. */
+/**
+ * The 6 most recent dates on `date`'s weekday that are on or before today, however far ahead `date`
+ * is, leaving out those before the first Order.
+ */
 function historyWeeks(date: string, today: string, firstOrderDate: string | null): string[] {
   if (firstOrderDate === null) return [];
+  let latest = addDays(date, -7);
+  while (latest > today) latest = addDays(latest, -7);
   const weeks: string[] = [];
-  for (let k = 1; k <= FORECAST_WEEKS; k++) {
-    const week = addDays(date, -7 * k);
-    if (week <= today && week >= firstOrderDate) weeks.push(week);
+  for (let k = 0; k < FORECAST_WEEKS; k++) {
+    const week = addDays(latest, -7 * k);
+    if (week >= firstOrderDate) weeks.push(week);
   }
   return weeks;
 }

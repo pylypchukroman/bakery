@@ -5,7 +5,8 @@ import { getDb } from "../db/client";
 import { supplier } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
-import { isTimeOfDay, isWeekday, PURCHASING_READ_ROLES, type Weekday } from "./values";
+import { isTimeOfDay, type DaysBeforeAt } from "../dates";
+import { isWeekday, PURCHASING_ROLES, type Weekday } from "./values";
 
 export type Supplier = {
   id: string;
@@ -13,13 +14,18 @@ export type Supplier = {
   active: boolean;
   /** ISO weekdays the Supplier delivers on, ascending. */
   deliveryWeekdays: Weekday[];
-  /** The order deadline for a delivery: this many days before it… */
+  /** The Order Deadline for a delivery: this many days before it… */
   deadlineDaysBefore: number;
   /** …at this time of day (HH:MM), in the Organization's timezone. */
   deadlineTime: string;
 };
 
 export type SupplierSchedule = Pick<Supplier, "deliveryWeekdays" | "deadlineDaysBefore" | "deadlineTime">;
+
+/** A Supplier's Order Deadline as the rule it is: days before a delivery, at a time of day. */
+export function orderDeadline(schedule: SupplierSchedule): DaysBeforeAt {
+  return { daysBefore: schedule.deadlineDaysBefore, time: schedule.deadlineTime };
+}
 
 const columns = {
   id: supplier.id,
@@ -34,7 +40,7 @@ type Row = { [K in keyof typeof columns]: (typeof columns)[K]["_"]["data"] };
 
 /** The Organization's Suppliers, active and inactive, by name. */
 export async function listSuppliers(ctx: RequestContext): Promise<Supplier[]> {
-  requireRole(ctx, ...PURCHASING_READ_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   const rows = await getDb()
     .select(columns)
     .from(supplier)
@@ -44,10 +50,21 @@ export async function listSuppliers(ctx: RequestContext): Promise<Supplier[]> {
 }
 
 export async function getSupplier(ctx: RequestContext, id: string): Promise<Supplier> {
-  requireRole(ctx, ...PURCHASING_READ_ROLES);
+  requireRole(ctx, ...PURCHASING_ROLES);
   const [row] = await getDb().select(columns).from(supplier).where(own(ctx, id));
   if (!row) throw new NotFoundError("Supplier");
   return toSupplier(row);
+}
+
+/**
+ * The caller's Supplier, refused when inactive: an inactive Supplier can't be ordered from or
+ * newly chosen. `refused` ends the message, as in "Mill Co is inactive and can't be ordered from."
+ */
+export async function getActiveSupplier(ctx: RequestContext, id: string, refused: string): Promise<Supplier> {
+  requireRole(ctx, ...PURCHASING_ROLES);
+  const found = await getSupplier(ctx, id);
+  if (!found.active) throw new ValidationError(`${found.name} is inactive and can't be ${refused}.`);
+  return found;
 }
 
 /** A new active Supplier. With no schedule given it has no delivery days and a deadline of 1 day before, 14:00. */
@@ -87,7 +104,7 @@ export async function renameSupplier(ctx: RequestContext, id: string, newName: s
   }
 }
 
-/** Replaces the Supplier's delivery days and order deadline. */
+/** Replaces the Supplier's delivery days and Order Deadline. */
 export async function setSupplierSchedule(
   ctx: RequestContext,
   id: string,

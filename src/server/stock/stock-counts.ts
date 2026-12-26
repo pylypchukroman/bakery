@@ -8,7 +8,7 @@ import { getOrganization } from "../organizations";
 import { stockCount, stockCountLine, stockItem } from "../db/schema";
 import { ROLES, type Role } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
-import { plainDecimal } from "./decimals";
+import { parseQuantity, plainDecimal } from "./decimals";
 import { UNIT_DECIMALS, type StockUnit } from "./values";
 
 /** A Stock Item's most recent counted quantity, and the date of that Stock Count. */
@@ -143,7 +143,7 @@ async function checkedLines(ctx: RequestContext, tx: Queryable, countId: string,
       throw new ValidationError(`${item.name} is inactive and can't be counted.`);
     }
     const places = UNIT_DECIMALS[item.unit];
-    const quantity = parseCountQuantity(line.quantity, places);
+    const quantity = parseQuantity(line.quantity, places, { zero: true });
     if (quantity === null) {
       throw new ValidationError(
         `${item.name}: enter 0 or more ${item.unit}, written like 12.5 or 0.5, with at most ${places} decimals.`,
@@ -151,13 +151,6 @@ async function checkedLines(ctx: RequestContext, tx: Queryable, countId: string,
     }
     return { stockItemId: item.id, quantity };
   });
-}
-
-/** A quantity of 0 or more written as plain digits with at most `places` decimals, else null. */
-function parseCountQuantity(raw: string, places: number): string | null {
-  const text = raw.trim();
-  const pattern = new RegExp(`^\\d{1,9}(\\.\\d{1,${places}})?$`);
-  return pattern.test(text) ? text : null;
 }
 
 function dateTaken(date: string): ValidationError {

@@ -1,28 +1,22 @@
 import { ActiveBadge } from "@/components/active-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { listSuppliers, type Supplier } from "@/server/purchasing";
+import { canSeePurchasing, listSuppliers, type Supplier } from "@/server/purchasing";
 import { WEEKDAY_LABELS } from "@/server/purchasing/values";
 import { CreateSupplierForm, SupplierRow } from "./supplier-forms";
 
 export default async function SuppliersPage() {
   const ctx = await requirePageContext();
-  let suppliers: Supplier[];
-  try {
-    suppliers = await listSuppliers(ctx);
-  } catch (error) {
-    if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Suppliers.</p>;
-    throw error;
-  }
+  if (!canSeePurchasing(ctx.role)) return <p>You don&apos;t have access to Suppliers.</p>;
+  const suppliers = await listSuppliers(ctx);
   const canEdit = ctx.role === "org_admin";
 
   return (
     <>
       <h1>Suppliers</h1>
       <p className="text-muted-foreground">
-        The businesses the bakery buys Stock Items from, the weekdays they deliver and the last moment to order for a
-        delivery, in the bakery&apos;s timezone.
+        The businesses the bakery buys Stock Items from, the weekdays they deliver and their Order Deadline, the last moment to
+        order for a delivery, in the bakery&apos;s timezone.
       </p>
       {canEdit && <CreateSupplierForm />}
       {suppliers.length === 0 ? (
@@ -33,7 +27,7 @@ export default async function SuppliersPage() {
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Delivers on</TableHead>
-              <TableHead>Order deadline</TableHead>
+              <TableHead>Order Deadline</TableHead>
               <TableHead>Status</TableHead>
               {canEdit && (
                 <TableHead>

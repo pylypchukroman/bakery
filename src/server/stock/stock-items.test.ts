@@ -254,6 +254,18 @@ describe("stock: Stock Item purchasing settings", () => {
     expect(await getStockItem(ctxB, flourB.id)).toMatchObject({ supplierId: null });
   });
 
+  it("a baker reads a Stock Item without its purchasing settings", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const mill = await createSupplier(admin, { name: "Mill Co" });
+    await setStockItemPurchasing(admin, flour.id, { supplierId: mill.id, packSize: "25", safetyStock: "10" });
+    const baker: RequestContext = { ...admin, role: "baker" };
+    const hidden = { supplierId: null, supplierName: null, packSize: null, safetyStock: null };
+
+    expect(await getStockItem(baker, flour.id)).toMatchObject({ name: "Flour", unit: "kg", ...hidden });
+    expect(await listStockItems(baker)).toEqual([expect.objectContaining({ name: "Flour", ...hidden })]);
+  });
+
   it("production and baker can't change the settings", async () => {
     const admin = await bakery();
     const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });

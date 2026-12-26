@@ -1,33 +1,25 @@
 import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
 import {
+  canSeePurchasing,
   getPurchaseList,
   listOpenPurchaseOrders,
   listReceivedPurchaseOrders,
   type PurchaseList,
   type PurchaseListLine,
-  type PurchaseOrder,
-  type ReceivedPurchaseOrder,
 } from "@/server/purchasing";
 
 export default async function PurchasingPage() {
   const ctx = await requirePageContext();
-  let orders: PurchaseOrder[];
-  let received: ReceivedPurchaseOrder[];
-  let list: PurchaseList;
-  try {
-    [list, orders, received] = await Promise.all([
-      getPurchaseList(ctx, new Date()),
-      listOpenPurchaseOrders(ctx),
-      listReceivedPurchaseOrders(ctx),
-    ]);
-  } catch (error) {
-    if (error instanceof ForbiddenError) return <p>You don&apos;t have access to purchasing.</p>;
-    throw error;
-  }
+  if (!canSeePurchasing(ctx.role)) return <p>You don&apos;t have access to purchasing.</p>;
+  const [list, orders, received] = await Promise.all([
+    getPurchaseList(ctx, new Date()),
+    listOpenPurchaseOrders(ctx),
+    listReceivedPurchaseOrders(ctx),
+  ]);
 
   return (
     <>
@@ -42,6 +34,12 @@ export default async function PurchasingPage() {
       </p>
       <PurchaseListSection list={list} />
       <h2>Open Purchase Orders</h2>
+      {orders.some((order) => isOverdue(order, list.today)) && (
+        <p className="text-muted-foreground">
+          An overdue Purchase Order&apos;s expected date has passed without it being received, so it no longer counts
+          as on its way: receive it if it came, or delete it.
+        </p>
+      )}
       {orders.length === 0 ? (
         <p className="text-muted-foreground">No open Purchase Orders.</p>
       ) : (
@@ -59,7 +57,15 @@ export default async function PurchasingPage() {
           <TableBody>
             {orders.map((order) => (
               <TableRow key={order.id}>
-                <TableCell className="tabular-nums">{order.expectedDeliveryDate}</TableCell>
+                <TableCell className="tabular-nums">
+                  {order.expectedDeliveryDate}
+                  {isOverdue(order, list.today) && (
+                    <>
+                      {" "}
+                      <Badge variant="destructive">Overdue</Badge>
+                    </>
+                  )}
+                </TableCell>
                 <TableCell>{order.supplierName}</TableCell>
                 <TableCell>
                   <ul>
@@ -115,6 +121,11 @@ export default async function PurchasingPage() {
       )}
     </>
   );
+}
+
+/** An open Purchase Order whose expected date is before today: it adds nothing to the projection or the Purchase List (ADR-0005). */
+function isOverdue(order: { expectedDeliveryDate: string }, today: string): boolean {
+  return order.expectedDeliveryDate < today;
 }
 
 /** What to order from each Supplier now, then Stock Items with no orderable Supplier and those needing a count. */

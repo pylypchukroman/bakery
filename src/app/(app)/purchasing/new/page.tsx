@@ -1,7 +1,7 @@
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { requirePageContext } from "@/server/page-context";
-import { getPurchaseList, listSuppliers, nextDeliveryToOrderFor } from "@/server/purchasing";
+import { canSeePurchasing, getPurchaseList, listSuppliers, nextDeliveryToOrderFor } from "@/server/purchasing";
 import { listStockItems } from "@/server/stock";
 import { param } from "../../orders/dates";
 import { PurchaseOrderForm, SupplierPicker } from "../purchase-order-form";
@@ -13,7 +13,7 @@ import { PurchaseOrderForm, SupplierPicker } from "../purchase-order-form";
  */
 export default async function NewPurchaseOrderPage({ searchParams }: PageProps<"/purchasing/new">) {
   const ctx = await requirePageContext();
-  if (ctx.role === "baker") return <p>You don&apos;t have access to purchasing.</p>;
+  if (!canSeePurchasing(ctx.role)) return <p>You don&apos;t have access to purchasing.</p>;
 
   const query = await searchParams;
   const suppliers = (await listSuppliers(ctx)).filter((s) => s.active);

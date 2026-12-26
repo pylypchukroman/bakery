@@ -34,7 +34,7 @@ _Avoid_: Order date, due date
 
 **Order Cutoff**:
 The moment after which the Orders for a Delivery Date are final: a number of days before it at a time of day, in the Organization's timezone (by default 1 day before, 14:00).
-_Avoid_: Deadline, lock time
+_Avoid_: Order deadline (that is a Supplier's, see Order Deadline), lock time
 
 **Forecast**:
 A predicted quantity of a Product for a Delivery Date, derived from past Orders.
@@ -111,6 +111,10 @@ _Avoid_: Stocktake, audit
 **Safety Stock**:
 The minimum quantity of a Stock Item the bakery wants on its shelves at all times.
 _Avoid_: Par level, minimum stock, buffer
+
+**Order Deadline**:
+A Supplier's last moment to order for one of its deliveries: a number of days before the delivery at a time of day, in the Organization's timezone. At the moment itself it has passed.
+_Avoid_: Order Cutoff (that is for Customers' Orders), cutoff, lead time
 
 **Purchase Order**:
 A record that the bakery has ordered Stock Items from a Supplier; receiving it adds the delivered quantities to Stock on Hand.

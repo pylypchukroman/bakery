@@ -79,6 +79,19 @@ describe("demand: Forecast", () => {
     expect(await demandOn(admin, day(3))).toEqual([[croissant.id, 30]]);
   });
 
+  it("for a date more than a week ahead, still uses the 6 most recent same weekdays on or before today", async () => {
+    const admin = await bakery();
+    const croissant = await createProduct(admin, { name: "Croissant" });
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    // Day 10: a week before is day 3, not delivered yet. The 6 most recent same weekdays on or before
+    // today are 2 to 7 weeks before day 10 (days -4, -11, -18, -25, -32, -39); the first Order is day -39.
+    await weeksBefore(admin, cafe.id, croissant.id, day(10), [null, 12, null, null, 6, 8, 10]);
+
+    // Weeks 12, 0, 0, 6, 8, 10 → sorted 0, 0, 6, 8, 10, 12 → median (6 + 8) / 2 = 7.
+    // Only the 5 weeks within 6 weeks of day 10 would give 0, 0, 6, 8, 12 → 6.
+    expect(await demandOn(admin, day(10))).toEqual([[croissant.id, 7]]);
+  });
+
   it("doesn't forecast an inactive Product", async () => {
     const admin = await bakery();
     const croissant = await createProduct(admin, { name: "Croissant" });
