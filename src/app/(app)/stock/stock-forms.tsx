@@ -65,7 +65,8 @@ export function CreateStockItemForm() {
   );
 }
 
-export function StockItemRow({ item, lastCount }: { item: StockItem; lastCount: ReactNode }) {
+/** An editable Stock Item row; `countCells` are the Stock on Hand cells between Unit and Status. */
+export function StockItemRow({ item, countCells }: { item: StockItem; countCells: ReactNode }) {
   const [renameError, rename, renaming] = useActionState(renameStockItemAction, null);
   const [kindError, setKind, settingKind] = useActionState(setStockItemKindAction, null);
   const [toggleError, toggle, toggling] = useActionState(setStockItemActiveAction, null);
@@ -98,7 +99,7 @@ export function StockItemRow({ item, lastCount }: { item: StockItem; lastCount: 
         </form>
       </TableCell>
       <TableCell>{item.unit}</TableCell>
-      <TableCell>{lastCount}</TableCell>
+      {countCells}
       <TableCell>
         <ActiveBadge active={item.active} />
       </TableCell>

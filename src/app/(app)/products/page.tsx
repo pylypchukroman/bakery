@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listProductAliases, listProducts, type ProductAlias } from "@/server/catalog";
 import { ForbiddenError } from "@/server/errors";
@@ -43,7 +44,9 @@ export default async function ProductsPage() {
                 <ProductRow key={product.id} product={product} aliases={aliasesOf.get(product.id) ?? []} />
               ) : (
                 <TableRow key={product.id}>
-                  <TableCell>{product.name}</TableCell>
+                  <TableCell>
+                    <Link href={`/products/${product.id}`}>{product.name}</Link>
+                  </TableCell>
                   <TableCell>
                     <ActiveBadge active={product.active} />
                   </TableCell>

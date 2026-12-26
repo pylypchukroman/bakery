@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { cleanName, isUniqueViolation, nameKey } from "../catalog/names";
-import { getDb } from "../db/client";
+import { getDb, type Queryable } from "../db/client";
 import { stockItem } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { ROLES } from "../organizations/roles";
+import { assertNotInRecipes } from "../recipes";
 import { requireRole, type RequestContext } from "../request-context";
 import { isStockItemKind, isStockUnit, type StockItemKind, type StockUnit } from "./values";
 
@@ -74,9 +75,15 @@ export async function setStockItemKind(ctx: RequestContext, id: string, kind: st
   return update(ctx, id, { kind: validKind(kind) });
 }
 
+/** Refused while any Recipe uses the Stock Item; the message names those Recipes' owners. */
 export async function deactivateStockItem(ctx: RequestContext, id: string): Promise<StockItem> {
   requireRole(ctx, "org_admin");
-  return update(ctx, id, { active: false });
+  return getDb().transaction(async (tx) => {
+    const [item] = await tx.select({ name: stockItem.name }).from(stockItem).where(own(ctx, id));
+    if (!item) throw new NotFoundError("Stock Item");
+    await assertNotInRecipes(tx, ctx, { componentKind: "stock_item", componentId: id, name: item.name });
+    return update(ctx, id, { active: false }, tx);
+  });
 }
 
 export async function reactivateStockItem(ctx: RequestContext, id: string): Promise<StockItem> {
@@ -89,8 +96,13 @@ function own(ctx: RequestContext, id: string) {
   return and(eq(stockItem.id, id), eq(stockItem.organizationId, ctx.organizationId));
 }
 
-async function update(ctx: RequestContext, id: string, values: Partial<typeof stockItem.$inferInsert>) {
-  const [row] = await getDb()
+async function update(
+  ctx: RequestContext,
+  id: string,
+  values: Partial<typeof stockItem.$inferInsert>,
+  db: Queryable = getDb(),
+) {
+  const [row] = await db
     .update(stockItem)
     .set({ ...values, updatedAt: new Date() })
     .where(own(ctx, id))

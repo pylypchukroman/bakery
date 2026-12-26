@@ -1,31 +1,29 @@
+import Link from "next/link";
+import { ActiveBadge } from "@/components/active-badge";
+import { StatusText } from "@/components/status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePageContext } from "@/server/page-context";
-import { ActiveBadge } from "@/components/active-badge";
-import Link from "next/link";
-import {
-  canRecordStockCounts,
-  listLatestStockCounts,
-  listStockItems,
-  STOCK_ITEM_KIND_LABELS,
-  type LatestCount,
-} from "@/server/stock";
+import { canRecordStockCounts, listStockOnHand, STOCK_ITEM_KIND_LABELS, type Remaining as RemainingQuantity, type StockItemOnHand } from "@/server/stock";
 import { CreateStockItemForm, StockItemRow } from "./stock-forms";
 
 export default async function StockPage() {
   const ctx = await requirePageContext();
-  const [items, latest] = await Promise.all([listStockItems(ctx), listLatestStockCounts(ctx)]);
-  const latestOf = new Map(latest.map((count) => [count.stockItemId, count]));
+  const { items, horizonEnd, productsWithoutRecipe, doughsWithoutLines } = await listStockOnHand(ctx);
   const canEdit = ctx.role === "org_admin";
   const canCount = canRecordStockCounts(ctx.role);
 
   return (
     <>
       <h1>Stock</h1>
+      <p className="text-muted-foreground">
+        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes. Projected also takes off the Orders already entered up to {horizonEnd}.
+      </p>
       {canCount && (
         <p>
           <Link href="/stock/count">Stock Counts</Link>: record what&apos;s on the shelves.
         </p>
       )}
+      {canCount && <MissingRecipes products={productsWithoutRecipe} doughs={doughsWithoutLines} />}
       {canEdit && <CreateStockItemForm />}
       {items.length === 0 ? (
         <p className="text-muted-foreground">No Stock Items yet.</p>
@@ -37,6 +35,9 @@ export default async function StockPage() {
               <TableHead>Kind</TableHead>
               <TableHead>Unit</TableHead>
               <TableHead>Last count</TableHead>
+              <TableHead>Used since</TableHead>
+              <TableHead>On hand today</TableHead>
+              <TableHead>Projected to {horizonEnd}</TableHead>
               <TableHead>Status</TableHead>
               {canEdit && (
                 <TableHead>
@@ -46,19 +47,21 @@ export default async function StockPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.map((item) =>
+            {items.map((row) =>
               canEdit ? (
-                <StockItemRow key={item.id} item={item} lastCount={<LastCount count={latestOf.get(item.id)} />} />
+                <StockItemRow
+                  key={row.stockItemId}
+                  item={{ id: row.stockItemId, name: row.name, kind: row.kind, unit: row.unit, active: row.active }}
+                  countCells={<CountCells row={row} />}
+                />
               ) : (
-                <TableRow key={item.id}>
-                  <TableCell>{item.name}</TableCell>
-                  <TableCell>{STOCK_ITEM_KIND_LABELS[item.kind]}</TableCell>
-                  <TableCell>{item.unit}</TableCell>
+                <TableRow key={row.stockItemId}>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell>{STOCK_ITEM_KIND_LABELS[row.kind]}</TableCell>
+                  <TableCell>{row.unit}</TableCell>
+                  <CountCells row={row} />
                   <TableCell>
-                    <LastCount count={latestOf.get(item.id)} />
-                  </TableCell>
-                  <TableCell>
-                    <ActiveBadge active={item.active} />
+                    <ActiveBadge active={row.active} />
                   </TableCell>
                 </TableRow>
               ),
@@ -70,12 +73,55 @@ export default async function StockPage() {
   );
 }
 
-/** "12.5 kg on 2026-12-20", or "Not counted" for a Stock Item no Stock Count includes. */
-function LastCount({ count }: { count: LatestCount | undefined }) {
-  if (!count) return <span className="text-muted-foreground">Not counted</span>;
+/** Last count, used since, on hand today and projected; "Not counted" for a Stock Item no Stock Count includes. */
+function CountCells({ row }: { row: StockItemOnHand }) {
+  if (!row.lastCount) {
+    return (
+      <>
+        <TableCell>
+          <span className="text-muted-foreground">Not counted</span>
+        </TableCell>
+        <TableCell />
+        <TableCell />
+        <TableCell />
+      </>
+    );
+  }
   return (
     <>
-      {count.quantity} {count.unit} <span className="text-muted-foreground">on {count.date}</span>
+      <TableCell>
+        {row.lastCount.quantity} {row.unit} <span className="text-muted-foreground">on {row.lastCount.date}</span>
+      </TableCell>
+      <TableCell>
+        {row.usedSince} {row.unit}
+      </TableCell>
+      <Remaining left={row.onHand} unit={row.unit} />
+      <Remaining left={row.projected} unit={row.unit} />
     </>
+  );
+}
+
+/** A quantity left; a shortage is red and says "short", never colour alone. */
+function Remaining({ left, unit }: { left: RemainingQuantity | null; unit: string }) {
+  if (!left) return <TableCell />;
+  return (
+    <TableCell className={left.short ? "font-medium text-destructive" : "font-medium"}>
+      {left.value} {unit}
+      {left.short && " short"}
+    </TableCell>
+  );
+}
+
+/** Products and Doughs with no Recipe lines use up no stock, so On hand reads high. */
+function MissingRecipes({ products, doughs }: { products: number; doughs: string[] }) {
+  if (products === 0 && doughs.length === 0) return null;
+  const parts = [
+    products > 0 && `${products} active ${products === 1 ? "Product has" : "Products have"} no Recipe`,
+    doughs.length > 0 && `${doughs.length === 1 ? "this Dough has" : "these Doughs have"} no Recipe lines: ${doughs.join(", ")}`,
+  ].filter(Boolean);
+  return (
+    <StatusText tone="warning" role="status">
+      {parts.join("; ")}. Their Orders don&apos;t use up any stock here.
+    </StatusText>
   );
 }

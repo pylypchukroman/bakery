@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
 import { StatusText } from "@/components/status";
@@ -62,13 +63,20 @@ export function ProductRow({ product, aliases }: { product: Product; aliases: Pr
         <AliasList aliases={aliases} canRemove />
       </TableCell>
       <TableCell>
-        <form action={toggle}>
-          <input type="hidden" name="id" value={product.id} />
-          <input type="hidden" name="active" value={String(!product.active)} />
-          <Button type="submit" variant="outline" disabled={toggling}>
-            {product.active ? "Deactivate" : "Reactivate"}
+        <div className="flex gap-2">
+          <Button asChild variant="outline">
+            <Link href={`/products/${product.id}`} aria-label={`Recipe of ${product.name}`}>
+              Recipe
+            </Link>
           </Button>
-        </form>
+          <form action={toggle}>
+            <input type="hidden" name="id" value={product.id} />
+            <input type="hidden" name="active" value={String(!product.active)} />
+            <Button type="submit" variant="outline" disabled={toggling}>
+              {product.active ? "Deactivate" : "Reactivate"}
+            </Button>
+          </form>
+        </div>
       </TableCell>
     </TableRow>
   );
