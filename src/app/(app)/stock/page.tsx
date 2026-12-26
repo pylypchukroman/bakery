@@ -30,7 +30,7 @@ export default async function StockPage() {
     <>
       <h1>Stock</h1>
       <p className="text-muted-foreground">
-        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes. Projected also takes off each later day&apos;s Demand up to {horizonEnd}: its Orders once the Order Cutoff has passed, before that the larger of its Orders and the Forecast.
+        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes, plus the Purchase Orders received after the count&apos;s date. Projected also takes off each later day&apos;s Demand up to {horizonEnd}: its Orders once the Order Cutoff has passed, before that the larger of its Orders and the Forecast; and it adds the open Purchase Orders expected from today to {horizonEnd}.
       </p>
       {seesPurchasing && (
         <p className="text-muted-foreground">
@@ -56,7 +56,9 @@ export default async function StockPage() {
               <TableHead>Unit</TableHead>
               <TableHead>Last count</TableHead>
               <TableHead>Used since</TableHead>
+              <TableHead>Received since</TableHead>
               <TableHead>On hand today</TableHead>
+              <TableHead>On order to {horizonEnd}</TableHead>
               <TableHead>Projected to {horizonEnd}</TableHead>
               {seesPurchasing && (
                 <>
@@ -103,7 +105,7 @@ export default async function StockPage() {
   );
 }
 
-/** Last count, used since, on hand today and projected; "Not counted" for a Stock Item no Stock Count includes. */
+/** Last count, used since, received since, on hand today, on order and projected; "Not counted" for a Stock Item no Stock Count includes. */
 function CountCells({ row }: { row: StockItemOnHand }) {
   if (!row.lastCount) {
     return (
@@ -111,6 +113,8 @@ function CountCells({ row }: { row: StockItemOnHand }) {
         <TableCell>
           <span className="text-muted-foreground">Not counted</span>
         </TableCell>
+        <TableCell />
+        <TableCell />
         <TableCell />
         <TableCell />
         <TableCell />
@@ -125,7 +129,13 @@ function CountCells({ row }: { row: StockItemOnHand }) {
       <TableCell>
         {row.usedSince} {row.unit}
       </TableCell>
+      <TableCell>
+        {row.receivedSince} {row.unit}
+      </TableCell>
       <Remaining left={row.onHand} unit={row.unit} />
+      <TableCell>
+        {row.onOrder} {row.unit}
+      </TableCell>
       <Remaining left={row.projected} unit={row.unit} />
     </>
   );

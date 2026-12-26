@@ -12,10 +12,16 @@ export {
 export { canSeePurchasing, WEEKDAY_LABELS, WEEKDAYS, type Weekday } from "./values";
 export {
   createPurchaseOrder,
+  createReceivedPurchaseOrder,
   deletePurchaseOrder,
   getPurchaseOrder,
   listOpenPurchaseOrders,
+  listReceivedPurchaseOrders,
+  receivePurchaseOrder,
   updatePurchaseOrder,
+  type ReceiptInput,
+  type ReceivedPurchaseOrder,
+  type ReceivedPurchaseOrderLine,
   type PurchaseOrder,
   type PurchaseOrderLine,
   type PurchaseOrderLinesInput,

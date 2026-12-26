@@ -14,9 +14,9 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Today's date (yyyy-mm-dd) in the given timezone, such as the Organization's. */
-export function todayIn(timezone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+/** Today's date (yyyy-mm-dd) in the given timezone, such as the Organization's, at `now`. */
+export function todayIn(timezone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(now);
 }
 
 /** The current date (yyyy-mm-dd) and time of day (HH:MM, 24-hour) in the given timezone. */

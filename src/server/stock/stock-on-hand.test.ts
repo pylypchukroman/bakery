@@ -3,6 +3,7 @@ import { createCustomer, createProduct } from "../catalog";
 import { addDays, todayIn } from "../dates";
 import { createOrganizationWithAdmin } from "../organizations";
 import { deleteOrder, saveOrder } from "../orders";
+import { createPurchaseOrder, createReceivedPurchaseOrder, createSupplier, receivePurchaseOrder } from "../purchasing";
 import { createPrep, createPrepWithRecipe, createProductWithRecipe, savePrepRecipe, saveProductRecipe } from "../recipes";
 import type { RequestContext } from "../request-context";
 import { createStockItem, listStockOnHand, saveStockCount } from ".";
@@ -386,5 +387,137 @@ describe("stock: Stock on Hand through litre and piece Preps", () => {
       ["Cream", "0.2", "1.8", "1"],
       ["Flour", "1", "9", "5"],
     ]);
+  });
+});
+
+describe("stock: Stock on Hand with received Purchase Orders", () => {
+  /** Receives `kg` of butter from the Dairy as an unplanned delivery dated `date`. */
+  async function butterArrives(admin: RequestContext, butterId: string, date: string, kg: string) {
+    const dairy = await createSupplier(admin, { name: `Dairy ${date} ${kg}` });
+    await createReceivedPurchaseOrder(admin, { supplierId: dairy.id, receivedDate: date, lines: [{ stockItemId: butterId, quantity: kg }] });
+  }
+
+  it("a receipt after the count's date raises Stock on Hand today and projected", async () => {
+    const admin = await bakery();
+    const { butter, croissant, cafe } = await croissants(admin);
+    await saveStockCount(admin, { date: day(-2), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    await order(admin, cafe.id, day(-1), croissant.id, 50); // 4 kg dough → 1 kg butter
+    await butterArrives(admin, butter.id, day(-1), "5");
+    await butterArrives(admin, butter.id, day(0), "2.5");
+
+    // 10 counted − 1 used + 5 + 2.5 received = 16.5. Day 6 shares day −1's weekday: its Forecast
+    // is 50 croissants → 1 kg butter, so the projection is 15.5.
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      usedSince: "1",
+      receivedSince: "7.5",
+      onHand: { value: "16.5", short: false },
+      projected: { value: "15.5", short: false },
+    });
+  });
+
+  it("a receipt on the count's own date doesn't raise Stock on Hand: the count, taken at the end of its date, already holds it", async () => {
+    const admin = await bakery();
+    const { butter } = await croissants(admin);
+    await saveStockCount(admin, { date: day(-2), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    await butterArrives(admin, butter.id, day(-2), "5");
+
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      receivedSince: "0",
+      onHand: { value: "10", short: false },
+      projected: { value: "10", short: false },
+    });
+  });
+
+  it("a receipt before the count's date doesn't raise Stock on Hand; a later count still counts later receipts", async () => {
+    const admin = await bakery();
+    const { butter } = await croissants(admin);
+    await butterArrives(admin, butter.id, day(-4), "5");
+    await saveStockCount(admin, { date: day(-3), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    await butterArrives(admin, butter.id, day(-2), "4");
+
+    // Only the 4 kg after day −3: 10 + 4 = 14.
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      receivedSince: "4",
+      onHand: { value: "14", short: false },
+    });
+
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "13" }] });
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      receivedSince: "0",
+      onHand: { value: "13", short: false },
+    });
+  });
+});
+
+describe("stock: Projected Stock on Hand with open Purchase Orders", () => {
+  it("an open Purchase Order raises only the projection, when its expected date is within the horizon; receiving moves it to today", async () => {
+    const admin = await bakery();
+    const { butter } = await croissants(admin);
+    const dairy = await createSupplier(admin, { name: "Dairy" });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    const butterOn = async (date: string, kg: string) =>
+      createPurchaseOrder(admin, { supplierId: dairy.id, expectedDeliveryDate: date, lines: [{ stockItemId: butter.id, quantity: kg }] });
+    const coming = await butterOn(day(3), "6");
+    await butterOn(day(0), "1.5"); // expected today, not yet arrived
+    await butterOn(day(7), "2"); // the horizon's last day
+    await butterOn(day(8), "20"); // after the horizon
+    await butterOn(day(-1), "9"); // overdue: never arrived, adds nothing
+
+    // On hand stays at the count, 10. Projected: 10 + 1.5 + 6 + 2 = 19.5.
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      receivedSince: "0",
+      onOrder: "9.5",
+      onHand: { value: "10", short: false },
+      projected: { value: "19.5", short: false },
+    });
+
+    // 5.5 kg of the 6 came today: on hand 15.5; projected 15.5 + 1.5 + 2 = 19.
+    await receivePurchaseOrder(admin, coming.id, { lines: [{ stockItemId: butter.id, quantity: "5.5" }] });
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      receivedSince: "5.5",
+      onOrder: "3.5",
+      onHand: { value: "15.5", short: false },
+      projected: { value: "19", short: false },
+    });
+  });
+
+  it("an open Purchase Order arriving before a projected shortage covers it", async () => {
+    const admin = await bakery();
+    const { butter, croissant, cafe } = await croissants(admin);
+    const dairy = await createSupplier(admin, { name: "Dairy" });
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "3" }] });
+    await order(admin, cafe.id, day(4), croissant.id, 250); // 20 kg dough → 5 kg butter
+    await createPurchaseOrder(admin, { supplierId: dairy.id, expectedDeliveryDate: day(2), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+
+    // 3 + 10 − 5 = 8.
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      onHand: { value: "3", short: false },
+      projected: { value: "8", short: false },
+    });
+  });
+
+  it("Organization B's received and open Purchase Orders never affect A's Stock on Hand", async () => {
+    const a = await bakery("bakery-a");
+    const b = await bakery("bakery-b");
+    const inA = await croissants(a);
+    const inB = await croissants(b);
+    const dairyB = await createSupplier(b, { name: "Dairy" });
+    await saveStockCount(a, { date: day(-1), lines: [{ stockItemId: inA.butter.id, quantity: "10" }] });
+    await saveStockCount(b, { date: day(-1), lines: [{ stockItemId: inB.butter.id, quantity: "10" }] });
+    await createReceivedPurchaseOrder(b, { supplierId: dairyB.id, lines: [{ stockItemId: inB.butter.id, quantity: "4" }] });
+    await createPurchaseOrder(b, { supplierId: dairyB.id, expectedDeliveryDate: day(2), lines: [{ stockItemId: inB.butter.id, quantity: "3" }] });
+
+    expect((await listStockOnHand(a)).items.find((i) => i.name === "Butter")).toMatchObject({
+      receivedSince: "0",
+      onOrder: "0",
+      onHand: { value: "10", short: false },
+      projected: { value: "10", short: false },
+    });
+    expect((await listStockOnHand(b)).items.find((i) => i.name === "Butter")).toMatchObject({
+      receivedSince: "4",
+      onOrder: "3",
+      onHand: { value: "14", short: false },
+      projected: { value: "17", short: false },
+    });
   });
 });

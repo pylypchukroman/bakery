@@ -6,7 +6,13 @@ import { z } from "zod";
 import type { FormResult } from "@/app/action-form";
 import { actionFailure, formText, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
-import { createPurchaseOrder, deletePurchaseOrder, updatePurchaseOrder } from "@/server/purchasing";
+import {
+  createPurchaseOrder,
+  createReceivedPurchaseOrder,
+  deletePurchaseOrder,
+  receivePurchaseOrder,
+  updatePurchaseOrder,
+} from "@/server/purchasing";
 
 const orderFields = z.object({
   /** Blank for a new Purchase Order. */
@@ -16,6 +22,8 @@ const orderFields = z.object({
   row: z.array(z.string()),
 });
 const orderId = z.object({ id: z.string() });
+const receivedNowFields = z.object({ supplierId: z.string(), receivedDate: z.string(), row: z.array(z.string()) });
+const receiptFields = z.object({ id: z.string(), receivedDate: z.string(), row: z.array(z.string()) });
 
 /**
  * The Purchase Order form posts stockItemId.N and quantity.N for each row N. Rows with no
@@ -49,5 +57,33 @@ export async function deletePurchaseOrderAction(_prev: FormResult, form: FormDat
     return actionFailure(error);
   }
   revalidatePath("/purchasing");
+  redirect("/purchasing");
+}
+
+/** Received now: an unplanned delivery saved as a Purchase Order already received. */
+export async function saveReceivedNowAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  try {
+    const { supplierId, receivedDate, row } = parseForm(receivedNowFields, form);
+    await createReceivedPurchaseOrder(ctx, { supplierId, receivedDate, lines: lines(form, row) });
+  } catch (error) {
+    return actionFailure(error);
+  }
+  revalidatePath("/purchasing");
+  revalidatePath("/stock");
+  redirect("/purchasing");
+}
+
+/** The receive form posts stockItemId.N and quantity.N for every line of the Purchase Order. */
+export async function receivePurchaseOrderAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  try {
+    const { id, receivedDate, row } = parseForm(receiptFields, form);
+    await receivePurchaseOrder(ctx, id, { receivedDate, lines: lines(form, row) });
+  } catch (error) {
+    return actionFailure(error);
+  }
+  revalidatePath("/purchasing");
+  revalidatePath("/stock");
   redirect("/purchasing");
 }

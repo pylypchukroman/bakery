@@ -1,13 +1,10 @@
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
-import { Field } from "@/components/field";
-import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { requirePageContext } from "@/server/page-context";
 import { listSuppliers, nextDeliveryToOrderFor } from "@/server/purchasing";
 import { listStockItems } from "@/server/stock";
 import { param } from "../../orders/dates";
-import { PurchaseOrderForm } from "../purchase-order-form";
+import { PurchaseOrderForm, SupplierPicker } from "../purchase-order-form";
 
 /**
  * Step 1 picks the Supplier; step 2 enters the lines, with the expected delivery date set to the
@@ -30,27 +27,7 @@ export default async function NewPurchaseOrderPage({ searchParams }: PageProps<"
         </Link>
       </p>
       <h1>New Purchase Order</h1>
-      {suppliers.length === 0 ? (
-        <p className="text-muted-foreground">There are no active Suppliers yet.</p>
-      ) : (
-        <form className="flex flex-wrap items-end gap-3">
-          <Field label="Supplier">
-            <NativeSelect name="supplierId" defaultValue={supplier?.id ?? ""} required>
-              <NativeSelectOption value="" disabled>
-                Choose…
-              </NativeSelectOption>
-              {suppliers.map((s) => (
-                <NativeSelectOption key={s.id} value={s.id}>
-                  {s.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Button type="submit" variant="secondary">
-            Continue
-          </Button>
-        </form>
-      )}
+      <SupplierPicker suppliers={suppliers} selectedId={supplier?.id} />
       {supplier && (
         <PurchaseOrderForm
           supplier={supplier}

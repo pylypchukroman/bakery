@@ -6,24 +6,27 @@ import { prep, order, orderLine, product, recipeLine, stockCount, stockCountLine
 import { getOrganization } from "../organizations";
 import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
+import { onOrderBetween, receivedSinceCount } from "./arrivals";
 import { plainDecimal } from "./decimals";
 import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 
 // Stock on Hand today, calculated on every read and never stored (ADR-0004, ADR-0005): a Stock Item's
-// latest Stock Count (dated up to today) minus its usage since. Until the Production Plan exists,
+// latest Stock Count (dated up to today) minus its usage since, plus the Purchase Orders received
+// after that count's date and up to today (see arrivals.ts). Until the Production Plan exists,
 // usage is the Orders delivered after that count's date and up to today, multiplied through
 // Recipes: a Product Recipe is per unit; a Prep Recipe is a batch, so each of its lines counts
 // line ÷ yield per kg, l or piece of Prep used (lines are stored in the Prep's yield unit).
 //
 // The sums run in Postgres numeric. Dividing by a yield can give a repeating decimal, which
 // Postgres carries to at least 16 significant digits; "used since" is then rounded once to the
-// unit's display decimals and "on hand" is the count minus that rounded figure, so the three
-// numbers on screen always add up. Whether the Stock Item is short is decided before rounding.
+// unit's display decimals and "on hand" is the count plus received minus that rounded figure, so
+// the numbers on screen always add up (received quantities are already at the unit's decimals). Whether the Stock Item is short is decided before rounding.
 //
 // Projected Stock on Hand runs on to the end of the horizon (today + 7 days), charging each day
 // after today its Demand × Recipe (ADR-0005): Orders once the Order Cutoff has passed, the larger
 // of Orders and Forecast before it, so days whose Orders aren't in yet still use flour and butter.
-// "Will we run out of butter this week?"
+// It adds the open Purchase Orders expected from today to the horizon end; one whose expected date
+// has passed never arrived and adds nothing until it is received. "Will we run out of butter this week?"
 
 /** A quantity left, and whether the Stock Item is short there; "-0" when short by less than the display shows. */
 export type Remaining = { value: string; short: boolean };
@@ -39,9 +42,13 @@ export type StockItemOnHand = {
   lastCount: { quantity: string; date: string } | null;
   /** Usage charged since the latest count, rounded to the unit's decimals; null when never counted. */
   usedSince: string | null;
-  /** Latest count − used since; null when never counted. */
+  /** Received on Purchase Orders dated after the latest count and up to today; null when never counted. */
+  receivedSince: string | null;
+  /** Latest count − used since + received since; null when never counted. */
   onHand: Remaining | null;
-  /** Latest count − usage up to the horizon end; null when never counted. */
+  /** Ordered on open Purchase Orders expected from today to the horizon end; null when never counted. */
+  onOrder: string | null;
+  /** Latest count + received since + on order − usage up to the horizon end; null when never counted. */
   projected: Remaining | null;
 };
 
@@ -109,6 +116,8 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
       where ${stockCountLine.organizationId} = ${org} and ${stockCount.date} <= ${today}
       order by ${stockCountLine.stockItemId}, ${stockCount.date} desc
     ),
+    received as (${receivedSinceCount(org, sql`latest`, today)}),
+    on_order as (${onOrderBetween(org, today, horizonEnd)}),
     delivered as (
       select pu.stock_item_id, sum(${orderLine.quantity} * pu.per_unit) as used
       from latest la
@@ -142,12 +151,18 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
            ${stockItem.unit} as unit, ${stockItem.active} as active,
            la.quantity::text as count_quantity,
            la.date::text as count_date,
+           coalesce(rc.quantity, 0)::text as received,
+           (la.quantity + coalesce(rc.quantity, 0))::text as held,
            round(coalesce(u.used_today, 0), ${decimals})::text as used_today,
-           coalesce(u.used_today, 0) > la.quantity as short_today,
+           coalesce(u.used_today, 0) > la.quantity + coalesce(rc.quantity, 0) as short_today,
+           coalesce(oo.quantity, 0)::text as on_order,
+           (la.quantity + coalesce(rc.quantity, 0) + coalesce(oo.quantity, 0))::text as held_at_horizon,
            round(coalesce(u.used_to_horizon, 0), ${decimals})::text as used_to_horizon,
-           coalesce(u.used_to_horizon, 0) > la.quantity as short_at_horizon
+           coalesce(u.used_to_horizon, 0) > la.quantity + coalesce(rc.quantity, 0) + coalesce(oo.quantity, 0) as short_at_horizon
     from ${stockItem}
     left join latest la on la.stock_item_id = ${stockItem.id}
+    left join received rc on rc.stock_item_id = ${stockItem.id}
+    left join on_order oo on oo.stock_item_id = ${stockItem.id}
     left join used u on u.stock_item_id = ${stockItem.id}
     where ${stockItem.organizationId} = ${org}
     order by ${stockItem.nameKey}
@@ -182,8 +197,14 @@ type StockItemRow = {
   active: boolean;
   count_quantity: string | null;
   count_date: string | null;
+  received: string;
+  /** Latest count + received since. */
+  held: string;
   used_today: string;
   short_today: boolean | null;
+  on_order: string;
+  /** Held + on order. */
+  held_at_horizon: string;
   used_to_horizon: string;
   short_at_horizon: boolean | null;
 };
@@ -191,20 +212,22 @@ type StockItemRow = {
 function toRow(row: StockItemRow): StockItemOnHand {
   const base = { stockItemId: row.id, name: row.name, kind: row.kind, unit: row.unit, active: row.active };
   if (row.count_quantity === null || row.count_date === null) {
-    return { ...base, lastCount: null, usedSince: null, onHand: null, projected: null };
+    return { ...base, lastCount: null, usedSince: null, receivedSince: null, onOrder: null, onHand: null, projected: null };
   }
   return {
     ...base,
     lastCount: { quantity: plainDecimal(row.count_quantity), date: row.count_date },
     usedSince: plainDecimal(row.used_today),
-    onHand: remaining(row.count_quantity, row.used_today, row.short_today === true),
-    projected: remaining(row.count_quantity, row.used_to_horizon, row.short_at_horizon === true),
+    receivedSince: plainDecimal(row.received),
+    onOrder: plainDecimal(row.on_order),
+    onHand: remaining(row.held, row.used_today, row.short_today === true),
+    projected: remaining(row.held_at_horizon, row.used_to_horizon, row.short_at_horizon === true),
   };
 }
 
-/** Count − rounded usage, without trailing zeros; "-0" when short by less than the display shows. */
-function remaining(count: string, used: string, short: boolean): Remaining {
-  const left = plainDecimal(subtract(count, used));
+/** Held − rounded usage, without trailing zeros; "-0" when short by less than the display shows. */
+function remaining(held: string, used: string, short: boolean): Remaining {
+  const left = plainDecimal(subtract(held, used));
   return { value: short && left === "0" ? "-0" : left, short };
 }
 

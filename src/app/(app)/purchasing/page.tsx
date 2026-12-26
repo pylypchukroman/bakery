@@ -3,13 +3,19 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { listOpenPurchaseOrders, type PurchaseOrder } from "@/server/purchasing";
+import {
+  listOpenPurchaseOrders,
+  listReceivedPurchaseOrders,
+  type PurchaseOrder,
+  type ReceivedPurchaseOrder,
+} from "@/server/purchasing";
 
 export default async function PurchasingPage() {
   const ctx = await requirePageContext();
   let orders: PurchaseOrder[];
+  let received: ReceivedPurchaseOrder[];
   try {
-    orders = await listOpenPurchaseOrders(ctx);
+    [orders, received] = await Promise.all([listOpenPurchaseOrders(ctx), listReceivedPurchaseOrders(ctx)]);
   } catch (error) {
     if (error instanceof ForbiddenError) return <p>You don&apos;t have access to purchasing.</p>;
     throw error;
@@ -18,9 +24,12 @@ export default async function PurchasingPage() {
   return (
     <>
       <h1>Purchasing</h1>
-      <p>
+      <p className="flex flex-wrap gap-2">
         <Button asChild>
           <Link href="/purchasing/new">New Purchase Order</Link>
+        </Button>
+        <Button asChild variant="secondary">
+          <Link href="/purchasing/received-now">Received now</Link>
         </Button>
       </p>
       <h2>Open Purchase Orders</h2>
@@ -53,7 +62,42 @@ export default async function PurchasingPage() {
                   </ul>
                 </TableCell>
                 <TableCell>
-                  <Link href={`/purchasing/${order.id}/edit`}>Edit</Link>
+                  <span className="flex flex-wrap gap-3">
+                    <Link href={`/purchasing/${order.id}/receive`}>Receive</Link>
+                    <Link href={`/purchasing/${order.id}/edit`}>Edit</Link>
+                  </span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      <h2>Recently received</h2>
+      {received.length === 0 ? (
+        <p className="text-muted-foreground">No Purchase Orders received yet.</p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Received</TableHead>
+              <TableHead>Supplier</TableHead>
+              <TableHead>Lines (received of ordered)</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {received.map((order) => (
+              <TableRow key={order.id}>
+                <TableCell className="tabular-nums">{order.receivedDate}</TableCell>
+                <TableCell>{order.supplierName}</TableCell>
+                <TableCell>
+                  <ul>
+                    {order.lines.map((line) => (
+                      <li key={line.stockItemId}>
+                        {line.name}: <span className="tabular-nums">{line.receivedQuantity}</span> of{" "}
+                        <span className="tabular-nums">{line.orderedQuantity}</span> {line.unit}
+                      </li>
+                    ))}
+                  </ul>
                 </TableCell>
               </TableRow>
             ))}
