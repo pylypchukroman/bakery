@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { addDays, todayIn } from "../dates";
 import { getDb } from "../db/client";
+import { listDemand } from "../demand";
 import { prep, order, orderLine, product, recipeLine, stockCount, stockCountLine, stockItem } from "../db/schema";
 import { getOrganization } from "../organizations";
 import { ROLES } from "../organizations/roles";
@@ -8,7 +9,7 @@ import { requireRole, type RequestContext } from "../request-context";
 import { plainDecimal } from "./decimals";
 import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 
-// Stock on Hand today, calculated on every read and never stored (ADR-0004): a Stock Item's
+// Stock on Hand today, calculated on every read and never stored (ADR-0004, ADR-0005): a Stock Item's
 // latest Stock Count (dated up to today) minus its usage since. Until the Production Plan exists,
 // usage is the Orders delivered after that count's date and up to today, multiplied through
 // Recipes: a Product Recipe is per unit; a Prep Recipe is a batch, so each of its lines counts
@@ -19,8 +20,10 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 // unit's display decimals and "on hand" is the count minus that rounded figure, so the three
 // numbers on screen always add up. Whether the Stock Item is short is decided before rounding.
 //
-// Projected Stock on Hand is the same calculation run to the end of the horizon (today + 7 days)
-// with the Orders already entered: "will we run out of butter this week?"
+// Projected Stock on Hand runs on to the end of the horizon (today + 7 days), charging each day
+// after today its Demand × Recipe (ADR-0005): Orders once the Order Cutoff has passed, the larger
+// of Orders and Forecast before it, so days whose Orders aren't in yet still use flour and butter.
+// "Will we run out of butter this week?"
 
 /** A quantity left, and whether the Stock Item is short there; "-0" when short by less than the display shows. */
 export type Remaining = { value: string; short: boolean };
@@ -44,9 +47,9 @@ export type StockItemOnHand = {
 
 export type StockOnHand = {
   items: StockItemOnHand[];
-  /** The last day the projection charges Orders for (yyyy-mm-dd): today + the horizon. */
+  /** The last day the projection charges Demand for (yyyy-mm-dd): today + the horizon. */
   horizonEnd: string;
-  /** Active Products with no Recipe lines: their Orders use up no stock. */
+  /** Active Products with no Recipe lines: their Orders and Demand use up no stock. */
   productsWithoutRecipe: number;
   /** Active Preps with no Recipe lines, by name: Products using them charge nothing for them. */
   prepsWithoutLines: string[];
@@ -67,6 +70,12 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
   const org = ctx.organizationId;
   const today = todayIn((await getOrganization(ctx)).timezone);
   const horizonEnd = addDays(today, HORIZON_DAYS);
+  // Future days charge Demand (Orders, or the Forecast while it is larger before the cutoff); today
+  // and earlier charge the Orders delivered. Every Demand date is after today, so after any count.
+  const upcoming = (await listDemand(ctx, { from: addDays(today, 1), to: horizonEnd })).map((d) => ({
+    product_id: d.productId,
+    quantity: d.quantity,
+  }));
   const db = getDb();
   const decimals = sql`case ${stockItem.unit} ${sql.join(
     Object.entries(UNIT_DECIMALS).map(([unit, places]) => sql`when ${unit}::stock_unit then ${places}::int`),
@@ -100,16 +109,34 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
       where ${stockCountLine.organizationId} = ${org} and ${stockCount.date} <= ${today}
       order by ${stockCountLine.stockItemId}, ${stockCount.date} desc
     ),
-    used as (
-      select pu.stock_item_id,
-             sum(${orderLine.quantity} * pu.per_unit) filter (where ${order.deliveryDate} <= ${today}) as used_today,
-             sum(${orderLine.quantity} * pu.per_unit) as used_to_horizon
+    delivered as (
+      select pu.stock_item_id, sum(${orderLine.quantity} * pu.per_unit) as used
       from latest la
       join per_unit pu on pu.stock_item_id = la.stock_item_id
       join ${orderLine} on ${orderLine.productId} = pu.product_id and ${orderLine.organizationId} = ${org}
       join ${order} on ${order.id} = ${orderLine.orderId} and ${order.organizationId} = ${org}
-      where ${order.deliveryDate} > la.date and ${order.deliveryDate} <= ${horizonEnd}
+      where ${order.deliveryDate} > la.date and ${order.deliveryDate} <= ${today}
       group by pu.stock_item_id
+    ),
+    demand as (
+      select d.product_id, sum(d.quantity) as quantity
+      from jsonb_to_recordset(${JSON.stringify(upcoming)}::jsonb) as d(product_id text, quantity numeric)
+      group by d.product_id
+    ),
+    upcoming as (
+      select pu.stock_item_id, sum(d.quantity * pu.per_unit) as used
+      from per_unit pu
+      join demand d on d.product_id = pu.product_id
+      group by pu.stock_item_id
+    ),
+    used as (
+      select ${stockItem.id} as stock_item_id,
+             coalesce(dl.used, 0) as used_today,
+             coalesce(dl.used, 0) + coalesce(up.used, 0) as used_to_horizon
+      from ${stockItem}
+      left join delivered dl on dl.stock_item_id = ${stockItem.id}
+      left join upcoming up on up.stock_item_id = ${stockItem.id}
+      where ${stockItem.organizationId} = ${org}
     )
     select ${stockItem.id} as id, ${stockItem.name} as name, ${stockItem.kind} as kind,
            ${stockItem.unit} as unit, ${stockItem.active} as active,

@@ -4,6 +4,7 @@ import { getDb } from "../db/client";
 import { member, organization, organizationSettings, user } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
+import { ROLES } from "./roles";
 import { createUserWithPassword } from "./users";
 
 export { ROLES, type Role } from "./roles";
@@ -32,6 +33,38 @@ export async function updateTimezone(ctx: RequestContext, timezone: string): Pro
   await getDb()
     .update(organizationSettings)
     .set({ timezone, updatedAt: new Date() })
+    .where(eq(organizationSettings.organizationId, ctx.organizationId));
+}
+
+/** When the Orders for a Delivery Date become final: `daysBefore` it at `time` (HH:MM), in the Organization's timezone. */
+export type OrderCutoff = { daysBefore: number; time: string };
+
+/** The Organization's Order Cutoff. Every role may read it. */
+export async function getOrderCutoff(ctx: RequestContext): Promise<OrderCutoff> {
+  requireRole(ctx, ...ROLES);
+  const [row] = await getDb()
+    .select({ daysBefore: organizationSettings.orderCutoffDaysBefore, time: organizationSettings.orderCutoffTime })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.organizationId, ctx.organizationId));
+  if (!row) throw new NotFoundError("Organization");
+  return { daysBefore: row.daysBefore, time: row.time.slice(0, 5) };
+}
+
+/** Most days before a Delivery Date an Order Cutoff may be (the database checks it too). */
+export const MAX_CUTOFF_DAYS = 30;
+
+/** Sets the Organization's Order Cutoff. */
+export async function updateOrderCutoff(ctx: RequestContext, cutoff: OrderCutoff): Promise<void> {
+  requireRole(ctx, "org_admin");
+  if (!Number.isInteger(cutoff.daysBefore) || cutoff.daysBefore < 0 || cutoff.daysBefore > MAX_CUTOFF_DAYS) {
+    throw new ValidationError(`Order Cutoff days before must be a whole number from 0 to ${MAX_CUTOFF_DAYS}.`);
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(cutoff.time)) {
+    throw new ValidationError("Order Cutoff time must be a time of day, HH:MM.");
+  }
+  await getDb()
+    .update(organizationSettings)
+    .set({ orderCutoffDaysBefore: cutoff.daysBefore, orderCutoffTime: cutoff.time, updatedAt: new Date() })
     .where(eq(organizationSettings.organizationId, ctx.organizationId));
 }
 

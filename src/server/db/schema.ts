@@ -10,6 +10,7 @@ import {
   pgEnum,
   pgTable,
   text,
+  time,
   timestamp,
   unique,
   uniqueIndex,
@@ -127,8 +128,13 @@ export const organizationSettings = pgTable("organization_settings", {
     .primaryKey()
     .references(() => organization.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull(),
+  /** Order Cutoff: Orders for a Delivery Date are final from this many days before it, at `orderCutoffTime`, in `timezone`. */
+  orderCutoffDaysBefore: integer("order_cutoff_days_before").notNull().default(1),
+  orderCutoffTime: time("order_cutoff_time").notNull().default("14:00"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  check("organization_settings_order_cutoff_days_range", sql`${t.orderCutoffDaysBefore} between 0 and 30`),
+]);
 
 /**
  * Catalog: a baked good the bakery sells. `nameKey` is the name normalised by

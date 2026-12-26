@@ -16,7 +16,7 @@ export default async function StockPage() {
     <>
       <h1>Stock</h1>
       <p className="text-muted-foreground">
-        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes. Projected also takes off the Orders already entered up to {horizonEnd}.
+        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes. Projected also takes off each later day&apos;s Demand up to {horizonEnd}: its Orders once the Order Cutoff has passed, before that the larger of its Orders and the Forecast.
       </p>
       {canCount && (
         <p>
