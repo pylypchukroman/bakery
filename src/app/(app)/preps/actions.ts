@@ -5,7 +5,7 @@ import { z } from "zod";
 import { domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
 import {
-  createPrep,
+  createPrepWithRecipe,
   deactivatePrep,
   editPrep,
   reactivatePrep,
@@ -13,7 +13,8 @@ import {
   setPrepYield,
 } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import { type RecipeResult, saveRecipeForm } from "../recipe-save";
+import type { CreateResult } from "@/components/create-with-recipe-dialog";
+import { createWithRecipeForm, type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -36,8 +37,9 @@ const edited = z.object({ id: z.string(), name: z.string(), type: z.string() });
 const yieldSet = z.object({ id: z.string(), yieldQuantity: z.string() });
 const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
 
-export async function createPrepAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => createPrep(ctx, parseForm(created, form)));
+/** Creates a Prep with its whole Recipe, from the New Prep pop-up. */
+export async function createPrepWithRecipeAction(form: FormData): Promise<CreateResult> {
+  return createWithRecipeForm(form, "/preps", (ctx, lines) => createPrepWithRecipe(ctx, { ...parseForm(created, form), lines }));
 }
 
 /** Saves a Prep's name and type from its row's edit form. */

@@ -3,51 +3,54 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
+import { CreateWithRecipeDialog, MissingComponentLink } from "@/components/create-with-recipe-dialog";
+import { Field } from "@/components/field";
+import { RecipeLinesField } from "@/components/recipe-lines-field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Prep } from "@/server/recipes";
-import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "@/server/recipes/values";
+import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType, type RecipeComponent } from "@/server/recipes/values";
 import { STOCK_UNITS } from "@/server/stock/values";
-import { createPrepAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
+import { createPrepWithRecipeAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
 
-export function CreatePrepForm() {
-  const [error, action, pending] = useActionState(createPrepAction, null);
+/** New Prep: a pop-up taking the Prep's name, type and yield with its whole Recipe, saved together. */
+export function NewPrepDialog({ components }: { components: RecipeComponent[] }) {
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2">
-      <Label>
-        New Prep <Input name="name" required className="w-56" />
-      </Label>
-      <Label>
-        Type <TypeSelect defaultValue="dough" />
-      </Label>
-      <Label>
-        Batch yields
-        <Input name="yieldQuantity" required inputMode="decimal" className="w-28" />
-      </Label>
-      <Label>
-        Yield unit
-        <NativeSelect name="yieldUnit" defaultValue="kg">
-          {STOCK_UNITS.map((unit) => (
-            <NativeSelectOption key={unit} value={unit}>
-              {unit}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Label>
-      <Button type="submit" disabled={pending}>
-        Add
-      </Button>
-      {error && (
-        <StatusText tone="error" role="alert" inline>
-          {error}
-        </StatusText>
-      )}
-      <p className="basis-full text-muted-foreground">The yield unit can&apos;t be changed once the Prep exists.</p>
-    </form>
+    <CreateWithRecipeDialog
+      label="New Prep"
+      title="New Prep"
+      description="One batch as it's mixed, and what it yields. The yield unit can't be changed once the Prep exists."
+      action={createPrepWithRecipeAction}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Name">
+          <Input name="name" required className="w-56" />
+        </Field>
+        <Field label="Type">
+          <TypeSelect defaultValue="dough" />
+        </Field>
+        <Field label="Batch yields">
+          <Input name="yieldQuantity" required inputMode="decimal" className="w-28 tabular-nums" />
+        </Field>
+        <Field label="Yield unit">
+          <NativeSelect name="yieldUnit" defaultValue="kg">
+            {STOCK_UNITS.map((unit) => (
+              <NativeSelectOption key={unit} value={unit}>
+                {unit}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+      </div>
+      <h3>Recipe</h3>
+      <div className="flex flex-col items-start gap-2">
+        <RecipeLinesField lines={[]} components={components} />
+      </div>
+      <MissingComponentLink />
+    </CreateWithRecipeDialog>
   );
 }
 

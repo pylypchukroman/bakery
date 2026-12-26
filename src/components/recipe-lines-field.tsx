@@ -49,7 +49,7 @@ export function RecipeLinesField({ lines, components }: { lines: RecipeLine[]; c
       {rows.length > 0 && (
         <ul className="flex flex-col gap-2">
           {rows.map((row, index) => (
-            <li key={row.key} className="flex items-center gap-2">
+            <li key={row.key} className="flex flex-wrap items-center gap-2">
               <NativeSelect
                 name="component"
                 value={row.component}

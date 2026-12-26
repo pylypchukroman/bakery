@@ -5,8 +5,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { formatYield, isPrepType, listPreps, PREP_TYPE_NAMES, type PrepType } from "@/server/recipes";
-import { CreatePrepForm, PrepRow, PrepTypeOptions } from "./prep-forms";
+import { formatYield, isPrepType, listPreps, listRecipeComponents, PREP_TYPE_NAMES, type PrepType } from "@/server/recipes";
+import { NewPrepDialog, PrepRow, PrepTypeOptions } from "./prep-forms";
 
 export default async function PrepsPage({ searchParams }: PageProps<"/preps">) {
   const ctx = await requirePageContext();
@@ -24,7 +24,7 @@ export default async function PrepsPage({ searchParams }: PageProps<"/preps">) {
   return (
     <>
       <h1>Preps</h1>
-      {canEdit && <CreatePrepForm />}
+      {canEdit && <NewPrepDialog components={await listRecipeComponents(ctx)} />}
       {(shownType || preps.length > 0) && <TypeFilter type={shownType} />}
       {preps.length === 0 ? (
         <p className="text-muted-foreground">

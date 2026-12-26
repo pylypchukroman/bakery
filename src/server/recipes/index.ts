@@ -8,7 +8,7 @@ export {
   reactivatePrep,
   setPrepYield,
 } from "./preps";
-export { type PrepRecipe, getPrepRecipe, savePrepRecipe } from "./prep-recipes";
+export { createPrepWithRecipe, type PrepRecipe, getPrepRecipe, savePrepRecipe } from "./prep-recipes";
 export { getProductRecipe, type ProductRecipe, saveProductRecipe } from "./product-recipes";
 export {
   COMPONENT_KINDS,
