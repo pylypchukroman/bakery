@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
-import { CreateWithRecipeDialog, MissingComponentLink } from "@/components/create-with-recipe-dialog";
+import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
 import { Field } from "@/components/field";
-import { RecipeLinesField } from "@/components/recipe-lines-field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +22,8 @@ export function NewPrepDialog({ components }: { components: RecipeComponent[] })
       label="New Prep"
       title="New Prep"
       description="One batch as it's mixed, and what it yields. The yield unit can't be changed once the Prep exists."
+      recipeHeading="Recipe"
+      components={components}
       action={createPrepWithRecipeAction}
     >
       <div className="flex flex-wrap items-end gap-3">
@@ -45,11 +46,6 @@ export function NewPrepDialog({ components }: { components: RecipeComponent[] })
           </NativeSelect>
         </Field>
       </div>
-      <h3>Recipe</h3>
-      <div className="flex flex-col items-start gap-2">
-        <RecipeLinesField lines={[]} components={components} />
-      </div>
-      <MissingComponentLink />
     </CreateWithRecipeDialog>
   );
 }

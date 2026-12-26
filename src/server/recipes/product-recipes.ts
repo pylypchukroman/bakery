@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { checkNewProduct, insertProduct, type Product } from "../catalog/products";
 import { getDb } from "../db/client";
@@ -6,6 +5,7 @@ import { product } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { READ_ROLES } from "./access";
+import { createWithLines } from "./create-with-lines";
 import { lockRecipeGraph } from "./graph-lock";
 import { checkLines, readLines, replaceLines } from "./recipe-lines";
 import type { RecipeLine, RecipeLineInput } from "./values";
@@ -57,18 +57,14 @@ export async function createProductWithRecipe(
   input: { name: string; lines: RecipeLineInput[] },
 ): Promise<Product> {
   requireRole(ctx, "org_admin");
-  return getDb().transaction(async (tx) => {
-    await lockRecipeGraph(tx, ctx);
-    const checked = await checkNewProduct(tx, ctx, input);
-    // The new Product's id is chosen now, so its (still empty) Recipe is the owner the lines are checked for.
-    const owner = { productId: randomUUID() };
-    const { lines, problems } = await checkLines(tx, ctx, owner, input.lines);
-    if (input.lines.length === 0) problems.push("A new Product needs at least one Recipe line.");
-    const all = [...checked.problems, ...problems];
-    if (!checked.name || all.length > 0) throw new ValidationError(all);
-    const created = await insertProduct(tx, ctx, { id: owner.productId, name: checked.name });
-    await replaceLines(tx, ctx, owner, lines);
-    return created;
+  return createWithLines(ctx, input.lines, {
+    owner: (productId) => ({ productId }),
+    noLines: "A new Product needs at least one Recipe line.",
+    check: async (tx) => {
+      const { name, problems } = await checkNewProduct(tx, ctx, input);
+      return { values: name, problems };
+    },
+    insert: (tx, id, name) => insertProduct(tx, ctx, { id, name }),
   });
 }
 

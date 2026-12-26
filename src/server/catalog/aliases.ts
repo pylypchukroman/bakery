@@ -75,16 +75,34 @@ export async function removeCustomerAlias(ctx: RequestContext, aliasId: string):
  * alias, and drops the record's own alias with that name (it would be redundant).
  */
 export async function claimNameFromAliases(db: Queryable, ctx: RequestContext, kind: Kind, name: string, ownerId?: string) {
+  const taken = await aliasNamed(db, ctx, kind, name);
+  if (!taken) return;
+  if (taken.ownerId !== ownerId) throw new ValidationError(await clashMessage(db, ctx, kind, name, taken.ownerId));
+  const { alias } = KINDS[kind];
+  await db.delete(alias).where(and(eq(alias.id, taken.id), eq(alias.organizationId, ctx.organizationId)));
+}
+
+/**
+ * Read-only: the refusal claimNameFromAliases would give for this name (it is
+ * another record's alias), or null. Changes nothing.
+ */
+export async function aliasClash(db: Queryable, ctx: RequestContext, kind: Kind, name: string, ownerId?: string): Promise<string | null> {
+  const taken = await aliasNamed(db, ctx, kind, name);
+  if (!taken || taken.ownerId === ownerId) return null;
+  return clashMessage(db, ctx, kind, name, taken.ownerId);
+}
+
+async function aliasNamed(db: Queryable, ctx: RequestContext, kind: Kind, name: string) {
   const { alias, owner } = KINDS[kind];
   const [taken] = await db
     .select({ id: alias.id, ownerId: owner })
     .from(alias)
     .where(and(eq(alias.organizationId, ctx.organizationId), eq(alias.nameKey, nameKey(name))));
-  if (!taken) return;
-  if (taken.ownerId !== ownerId) {
-    throw new ValidationError(`"${cleanName(name)}" is already matched to ${await recordLabel(db, ctx, kind, taken.ownerId)}.`);
-  }
-  await db.delete(alias).where(and(eq(alias.id, taken.id), eq(alias.organizationId, ctx.organizationId)));
+  return taken;
+}
+
+async function clashMessage(db: Queryable, ctx: RequestContext, kind: Kind, name: string, ownerId: string): Promise<string> {
+  return `"${cleanName(name)}" is already matched to ${await recordLabel(db, ctx, kind, ownerId)}.`;
 }
 
 async function addAlias(ctx: RequestContext, kind: Kind, rawName: string, ownerId: string) {

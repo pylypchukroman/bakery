@@ -2,8 +2,10 @@
 
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { ProblemList } from "@/components/problem-list";
+import { RecipeLinesField } from "@/components/recipe-lines-field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,36 +20,52 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-
-/** What a create-with-Recipe action reports: the new item's name, or every problem with what was entered. */
-export type CreateResult = { created: string } | { problems: string[] };
+import type { CreateResult } from "@/server/actions";
+import type { RecipeComponent } from "@/server/recipes/values";
 
 /**
  * A button that opens a pop-up for creating an item together with its whole Recipe
- * (New Prep, New Product). `children` are the form's fields; `action` gets them as
- * FormData. A refusal lists its problems and keeps every entry; success closes the
- * pop-up and shows "‹name› created" next to the button. Once anything has been typed,
- * Cancel, Esc and a click outside ask "Discard this Recipe?" first.
+ * (New Prep, New Product). `children` are the item's own fields; below them come
+ * `recipeHeading`, the Recipe lines picking from `components`, and a link for adding a
+ * missing Stock Item. `action` gets it all as FormData. A refusal lists its problems
+ * and keeps every entry; success closes the pop-up and shows "‹name› created" next to
+ * the button. Once anything has been typed or a line added or removed, Cancel, Esc and
+ * a click outside ask "Discard this Recipe?" first. While open, the components are
+ * refreshed whenever the window regains focus, so a Stock Item added in another tab is
+ * offered without losing what's been entered.
  */
 export function CreateWithRecipeDialog({
   label,
   title,
   description,
+  recipeHeading,
+  components,
   action,
   children,
 }: {
   label: string;
   title: string;
   description?: ReactNode;
+  recipeHeading: string;
+  components: RecipeComponent[];
   action: (form: FormData) => Promise<CreateResult>;
   children: ReactNode;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [problems, setProblems] = useState<string[] | null>(null);
   const [created, setCreated] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!open) return;
+    // A refresh re-renders the page on the server and keeps this pop-up's state and entries.
+    const refresh = () => router.refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [open, router]);
 
   const show = () => {
     setDirty(false);
@@ -100,6 +118,11 @@ export function CreateWithRecipeDialog({
               <ProblemList problems={problems} />
               <fieldset disabled={pending} className="contents">
                 {children}
+                <h3>{recipeHeading}</h3>
+                <div className="flex flex-col items-start gap-2">
+                  <RecipeLinesField lines={[]} components={components} onRowsChange={() => setDirty(true)} />
+                </div>
+                <MissingComponentLink />
               </fieldset>
             </div>
             <div className="flex justify-end gap-2 border-t p-4">
@@ -128,7 +151,7 @@ export function CreateWithRecipeDialog({
 }
 
 /** Where to go for a component that isn't offered yet: a new tab, so the pop-up keeps what's been entered. */
-export function MissingComponentLink() {
+function MissingComponentLink() {
   return (
     <p className="text-sm text-muted-foreground">
       Missing something?{" "}

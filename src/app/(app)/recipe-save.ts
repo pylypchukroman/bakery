@@ -1,7 +1,6 @@
 import { revalidatePath } from "next/cache";
-import type { CreateResult } from "@/components/create-with-recipe-dialog";
 import { z } from "zod";
-import { domainErrorMessage, parseForm } from "@/server/actions";
+import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
 import { ValidationError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
 import { parseComponentKey, type RecipeLineInput } from "@/server/recipes/values";
@@ -19,7 +18,7 @@ const recipeForm = z.object({
 const linesForm = recipeForm.omit({ id: true });
 
 /** A Recipe form's lines: each `component` is "kind:id", paired with `quantity` by position. */
-function readLines(form: FormData): RecipeLineInput[] {
+function formLines(form: FormData): RecipeLineInput[] {
   const { component, quantity } = parseForm(linesForm, form);
   return component.map((key, i) => ({ ...parseComponentKey(key), quantity: quantity[i] ?? "" }));
 }
@@ -45,7 +44,7 @@ export async function saveRecipeForm(
   const ctx = await requirePageContext();
   try {
     const { id } = parseForm(recipeForm.pick({ id: true }), form);
-    await save(ctx, id, readLines(form));
+    await save(ctx, id, formLines(form));
   } catch (error) {
     return problemsOf(error);
   }
@@ -66,7 +65,7 @@ export async function createWithRecipeForm(
   const ctx = await requirePageContext();
   let created;
   try {
-    created = await create(ctx, readLines(form));
+    created = await create(ctx, formLines(form));
   } catch (error) {
     return { problems: problemsOf(error) };
   }

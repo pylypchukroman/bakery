@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
-import { CreateWithRecipeDialog, MissingComponentLink } from "@/components/create-with-recipe-dialog";
+import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
 import { Field } from "@/components/field";
-import { RecipeLinesField } from "@/components/recipe-lines-field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,16 +20,13 @@ export function NewProductDialog({ components }: { components: RecipeComponent[]
       label="New Product"
       title="New Product"
       description="What goes into one unit of the Product."
+      recipeHeading="Recipe for one unit"
+      components={components}
       action={createProductWithRecipeAction}
     >
       <Field label="Name">
         <Input name="name" required className="w-56" />
       </Field>
-      <h3>Recipe for one unit</h3>
-      <div className="flex flex-col items-start gap-2">
-        <RecipeLinesField lines={[]} components={components} />
-      </div>
-      <MissingComponentLink />
     </CreateWithRecipeDialog>
   );
 }

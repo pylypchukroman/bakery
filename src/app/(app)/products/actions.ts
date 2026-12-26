@@ -3,11 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
-import { domainErrorMessage, parseForm } from "@/server/actions";
+import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
 import { createProductWithRecipe, saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import type { CreateResult } from "@/components/create-with-recipe-dialog";
 import { createWithRecipeForm, type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */

@@ -12,6 +12,9 @@ export function domainErrorMessage(error: unknown): string | undefined {
   return undefined;
 }
 
+/** What a create-with-Recipe action reports: the new item's name, or every problem with what was entered. */
+export type CreateResult = { created: string } | { problems: string[] };
+
 /** A domain error as a form result; anything else is rethrown. */
 export function actionFailure(error: unknown): { error: string } {
   const message = domainErrorMessage(error);

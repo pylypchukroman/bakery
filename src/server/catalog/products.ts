@@ -4,7 +4,7 @@ import { getDb, type Queryable } from "../db/client";
 import { NotFoundError, ValidationError } from "../errors";
 import { product } from "../db/schema";
 import { requireRole, type RequestContext } from "../request-context";
-import { claimNameFromAliases } from "./aliases";
+import { aliasClash, claimNameFromAliases } from "./aliases";
 import { cleanName, isUniqueViolation, nameKey } from "./names";
 
 export type Product = { id: string; name: string; active: boolean };
@@ -47,13 +47,16 @@ export async function checkNewProduct(
   ctx: RequestContext,
   input: { name: string },
 ): Promise<{ name: string | null; problems: string[] }> {
+  const problems: string[] = [];
   const name = cleanName(input.name);
-  if (!name) return { name: null, problems: [EMPTY_NAME] };
-  const clash = await nameHolder(db, ctx, name);
-  if (clash) return { name: null, problems: [nameTaken(clash.name).message] };
-  const aliasProblem = await aliasHolder(db, ctx, name);
-  if (aliasProblem) return { name: null, problems: [aliasProblem] };
-  return { name, problems: [] };
+  if (!name) problems.push(EMPTY_NAME);
+  else {
+    const clash = await nameHolder(db, ctx, name);
+    if (clash) problems.push(nameTaken(clash.name).message);
+    const aliasProblem = await aliasClash(db, ctx, "Product", name);
+    if (aliasProblem) problems.push(aliasProblem);
+  }
+  return { name: problems.length > 0 ? null : name, problems };
 }
 
 /**
@@ -71,16 +74,6 @@ export async function insertProduct(db: Queryable, ctx: RequestContext, values: 
     return row;
   } catch (error) {
     if (isUniqueViolation(error)) throw nameTaken(values.name);
-    throw error;
-  }
-}
-
-/** The problem a name already matched to another Product would be, if it is. */
-async function aliasHolder(db: Queryable, ctx: RequestContext, name: string): Promise<string | undefined> {
-  try {
-    await claimNameFromAliases(db, ctx, "Product", name);
-  } catch (error) {
-    if (error instanceof ValidationError) return error.message;
     throw error;
   }
 }
