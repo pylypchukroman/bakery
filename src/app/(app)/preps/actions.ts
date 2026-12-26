@@ -2,18 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { domainErrorMessage, parseForm } from "@/server/actions";
+import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
 import {
   createPrepWithRecipe,
   deactivatePrep,
+  deletePrep,
   editPrep,
   reactivatePrep,
   savePrepRecipe,
   setPrepYield,
 } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import type { CreateResult } from "@/components/create-with-recipe-dialog";
 import { createWithRecipeForm, type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
@@ -36,6 +36,7 @@ const created = z.object({ name: z.string(), type: z.string(), yieldQuantity: z.
 const edited = z.object({ id: z.string(), name: z.string(), type: z.string() });
 const yieldSet = z.object({ id: z.string(), yieldQuantity: z.string() });
 const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
+const idOnly = z.object({ id: z.string() });
 
 /** Creates a Prep with its whole Recipe, from the New Prep pop-up. */
 export async function createPrepWithRecipeAction(form: FormData): Promise<CreateResult> {
@@ -62,6 +63,11 @@ export async function setPrepActiveAction(_prev: ActionResult, form: FormData): 
     const { id, active } = parseForm(activeFlag, form);
     return active === "true" ? reactivatePrep(ctx, id) : deactivatePrep(ctx, id);
   });
+}
+
+/** Deletes the Prep for good; refused while any Recipe uses it. */
+export async function deletePrepAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => deletePrep(ctx, parseForm(idOnly, form).id));
 }
 
 const recipeYield = z.object({ yieldQuantity: z.string() });

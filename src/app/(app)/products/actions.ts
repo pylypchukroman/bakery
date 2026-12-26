@@ -2,12 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
-import { domainErrorMessage, parseForm } from "@/server/actions";
+import { deactivateProduct, deleteProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
+import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
 import { createProductWithRecipe, saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import type { CreateResult } from "@/components/create-with-recipe-dialog";
 import { createWithRecipeForm, type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
@@ -30,6 +29,7 @@ const named = z.object({ name: z.string() });
 const renamed = z.object({ id: z.string(), name: z.string() });
 const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
 const alias = z.object({ aliasId: z.string() });
+const idOnly = z.object({ id: z.string() });
 
 /** Creates a Product with its Recipe for one unit, from the New Product pop-up. */
 export async function createProductWithRecipeAction(form: FormData): Promise<CreateResult> {
@@ -48,6 +48,11 @@ export async function setProductActiveAction(_prev: ActionResult, form: FormData
     const { id, active } = parseForm(activeFlag, form);
     return active === "true" ? reactivateProduct(ctx, id) : deactivateProduct(ctx, id);
   });
+}
+
+/** Deletes the Product for good; refused while any Order has it. */
+export async function deleteProductAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => deleteProduct(ctx, parseForm(idOnly, form).id));
 }
 
 export async function removeProductAliasAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {

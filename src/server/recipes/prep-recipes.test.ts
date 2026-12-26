@@ -5,7 +5,9 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
 import { createStockItem, deactivateStockItem } from "../stock";
-import { createPrep, deactivatePrep, getPrep, getPrepRecipe, listRecipeComponents, savePrepRecipe, whereUsed } from ".";
+import { createProduct } from "../catalog";
+import { getProductRecipe, listPreps, saveProductRecipe } from ".";
+import { createPrep, deactivatePrep, deletePrep, getPrep, getPrepRecipe, listRecipeComponents, savePrepRecipe, whereUsed } from ".";
 import { lockRecipeGraph } from "./graph-lock";
 import { replaceLines } from "./recipe-lines";
 
@@ -425,3 +427,47 @@ async function untilSomeoneWaitsForTheLock() {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+describe("recipes: deleting a Prep", () => {
+  it("deletes an unused Prep and its own Recipe lines for good", async () => {
+    const { admin, flour, levain, sourdough } = await sourdoughKitchen();
+    await savePrepRecipe(admin, levain.id, { yieldQuantity: "1", lines: [stock(flour.id, "500")] });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [prepLine(levain.id, "300")] });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [stock(flour.id, "1000")] });
+
+    await deletePrep(admin, levain.id);
+
+    expect((await listPreps(admin)).map((p) => p.name)).not.toContain("Levain");
+    await expect(getPrep(admin, levain.id)).rejects.toThrow(NotFoundError);
+    await expect(getPrepRecipe(admin, levain.id)).rejects.toThrow(NotFoundError);
+    expect((await getPrepRecipe(admin, sourdough.id)).lines).toHaveLength(1);
+  });
+
+  it("refuses while a Prep or Product Recipe uses it, naming them, and deletes nothing", async () => {
+    const { admin, levain, sourdough } = await sourdoughKitchen();
+    const toast = await createProduct(admin, { name: "Levain toast" });
+    await savePrepRecipe(admin, sourdough.id, { yieldQuantity: "2", lines: [prepLine(levain.id, "300")] });
+    await saveProductRecipe(admin, toast.id, { lines: [prepLine(levain.id, "20")] });
+
+    await expect(deletePrep(admin, levain.id)).rejects.toThrow(
+      new ValidationError("Levain is used in the Recipes of Sourdough and Levain toast. Remove it from them before deleting it."),
+    );
+    expect(await getPrep(admin, levain.id)).toMatchObject({ name: "Levain" });
+    expect((await getProductRecipe(admin, toast.id)).lines).toHaveLength(1);
+  });
+
+  it("only an org_admin can delete, and another Organization's Prep reads as not found", async () => {
+    const { admin, levain } = await sourdoughKitchen();
+    const production: RequestContext = { ...admin, role: "production" };
+    await expect(deletePrep(production, levain.id)).rejects.toThrow(ForbiddenError);
+
+    const other = await createOrganizationWithAdmin({
+      name: "Bakery B",
+      slug: "bakery-b",
+      timezone: "Australia/Perth",
+      admin: { name: "Bob", email: "bob@b.test", password: "password-b-123" },
+    });
+    await expect(deletePrep({ ...other, role: "org_admin" }, levain.id)).rejects.toThrow(NotFoundError);
+    expect(await getPrep(admin, levain.id)).toMatchObject({ name: "Levain" });
+  });
+});

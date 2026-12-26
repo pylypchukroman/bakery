@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
-import { CreateWithRecipeDialog, MissingComponentLink } from "@/components/create-with-recipe-dialog";
+import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
+import { DeleteButton } from "@/components/delete-button";
 import { Field } from "@/components/field";
-import { RecipeLinesField } from "@/components/recipe-lines-field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Product, ProductAlias } from "@/server/catalog";
 import type { RecipeComponent } from "@/server/recipes/values";
-import { createProductWithRecipeAction, removeProductAliasAction, renameProductAction, setProductActiveAction } from "./actions";
+import { createProductWithRecipeAction, deleteProductAction, removeProductAliasAction, renameProductAction, setProductActiveAction } from "./actions";
 
 /** New Product: a pop-up taking the Product's name with its Recipe for one unit, saved together. */
 export function NewProductDialog({ components }: { components: RecipeComponent[] }) {
@@ -21,16 +21,13 @@ export function NewProductDialog({ components }: { components: RecipeComponent[]
       label="New Product"
       title="New Product"
       description="What goes into one unit of the Product."
+      recipeHeading="Recipe for one unit"
+      components={components}
       action={createProductWithRecipeAction}
     >
       <Field label="Name">
         <Input name="name" required className="w-56" />
       </Field>
-      <h3>Recipe for one unit</h3>
-      <div className="flex flex-col items-start gap-2">
-        <RecipeLinesField lines={[]} components={components} />
-      </div>
-      <MissingComponentLink />
     </CreateWithRecipeDialog>
   );
 }
@@ -38,7 +35,8 @@ export function NewProductDialog({ components }: { components: RecipeComponent[]
 export function ProductRow({ product, aliases }: { product: Product; aliases: ProductAlias[] }) {
   const [renameError, rename, renaming] = useActionState(renameProductAction, null);
   const [toggleError, toggle, toggling] = useActionState(setProductActiveAction, null);
-  const error = renameError ?? toggleError;
+  const [deleteError, remove, deleting] = useActionState(deleteProductAction, null);
+  const error = renameError ?? toggleError ?? deleteError;
   return (
     <TableRow>
       <TableCell>
@@ -81,6 +79,13 @@ export function ProductRow({ product, aliases }: { product: Product; aliases: Pr
               {product.active ? "Deactivate" : "Reactivate"}
             </Button>
           </form>
+          <DeleteButton
+            id={product.id}
+            name={product.name}
+            explanation="The Product, its Recipe and its Order Sheet names are removed for good. A Product on any Order can't be deleted."
+            action={remove}
+            pending={deleting}
+          />
         </div>
       </TableCell>
     </TableRow>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getProduct, listProducts, matchProductName } from "../catalog";
+import { getProduct, listProductAliases, listProducts, matchProductName } from "../catalog";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
@@ -122,6 +122,24 @@ describe("recipes: a refused Product create makes nothing", () => {
       '"Sourdough" is already matched to Product Sourdough Loaf.',
     ]);
     expect(await listProducts(admin)).toEqual([loaf]);
+  });
+
+  it("a name matched to another Product is listed with a bad quantity and a doubled line, and the match is kept", async () => {
+    const { admin, dough, bag } = await counter();
+    const loaf = await createProductWithRecipe(admin, { name: "Sourdough Loaf", lines: [stock(bag.id, "1")] });
+    const match = await matchProductName(admin, { name: "sourdough", productId: loaf.id });
+
+    expect(
+      await problemsOf(
+        createProductWithRecipe(admin, { name: "Sourdough", lines: [prepLine(dough.id, "0"), stock(bag.id, "1"), stock(bag.id, "1")] }),
+      ),
+    ).toEqual([
+      '"Sourdough" is already matched to Product Sourdough Loaf.',
+      "Croissant dough: the quantity is a number of g greater than 0, with at most 1 decimal.",
+      "Bag appears more than once; give it one line.",
+    ]);
+    expect(await listProducts(admin)).toEqual([loaf]);
+    expect(await listProductAliases(admin)).toEqual([match]);
   });
 });
 

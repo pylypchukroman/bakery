@@ -145,6 +145,20 @@ export async function deactivatePrep(ctx: RequestContext, id: string): Promise<P
   });
 }
 
+/**
+ * Deletes the Prep and its own Recipe lines for good. Refused while any Recipe uses it, so
+ * no Recipe or stock usage changes; an unused Prep is never charged.
+ */
+export async function deletePrep(ctx: RequestContext, id: string): Promise<void> {
+  requireRole(ctx, "org_admin");
+  await getDb().transaction(async (tx) => {
+    const [current] = await tx.select({ name: prep.name }).from(prep).where(ownPrep(ctx, id));
+    if (!current) throw new NotFoundError("Prep");
+    await assertNotInRecipes(tx, ctx, { componentKind: "prep", componentId: id, name: current.name }, "deleting");
+    await tx.delete(prep).where(ownPrep(ctx, id));
+  });
+}
+
 export async function reactivatePrep(ctx: RequestContext, id: string): Promise<Prep> {
   requireRole(ctx, "org_admin");
   return update(ctx, id, { active: true });

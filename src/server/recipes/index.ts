@@ -1,6 +1,7 @@
 export {
   createPrep,
   deactivatePrep,
+  deletePrep,
   editPrep,
   type Prep,
   getPrep,

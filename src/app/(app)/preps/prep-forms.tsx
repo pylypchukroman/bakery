@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
-import { CreateWithRecipeDialog, MissingComponentLink } from "@/components/create-with-recipe-dialog";
+import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
+import { DeleteButton } from "@/components/delete-button";
 import { Field } from "@/components/field";
-import { RecipeLinesField } from "@/components/recipe-lines-field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import type { Prep } from "@/server/recipes";
 import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType, type RecipeComponent } from "@/server/recipes/values";
 import { STOCK_UNITS } from "@/server/stock/values";
-import { createPrepWithRecipeAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
+import { createPrepWithRecipeAction, deletePrepAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
 
 /** New Prep: a pop-up taking the Prep's name, type and yield with its whole Recipe, saved together. */
 export function NewPrepDialog({ components }: { components: RecipeComponent[] }) {
@@ -23,6 +23,8 @@ export function NewPrepDialog({ components }: { components: RecipeComponent[] })
       label="New Prep"
       title="New Prep"
       description="One batch as it's mixed, and what it yields. The yield unit can't be changed once the Prep exists."
+      recipeHeading="Recipe"
+      components={components}
       action={createPrepWithRecipeAction}
     >
       <div className="flex flex-wrap items-end gap-3">
@@ -45,11 +47,6 @@ export function NewPrepDialog({ components }: { components: RecipeComponent[] })
           </NativeSelect>
         </Field>
       </div>
-      <h3>Recipe</h3>
-      <div className="flex flex-col items-start gap-2">
-        <RecipeLinesField lines={[]} components={components} />
-      </div>
-      <MissingComponentLink />
     </CreateWithRecipeDialog>
   );
 }
@@ -58,7 +55,8 @@ export function PrepRow({ prep }: { prep: Prep }) {
   const [editError, edit, editing] = useActionState(editPrepAction, null);
   const [yieldError, setYield, settingYield] = useActionState(setPrepYieldAction, null);
   const [toggleError, toggle, toggling] = useActionState(setPrepActiveAction, null);
-  const error = editError ?? yieldError ?? toggleError;
+  const [deleteError, remove, deleting] = useActionState(deletePrepAction, null);
+  const error = editError ?? yieldError ?? toggleError ?? deleteError;
   return (
     <TableRow>
       <TableCell>
@@ -107,6 +105,13 @@ export function PrepRow({ prep }: { prep: Prep }) {
               {prep.active ? "Deactivate" : "Reactivate"}
             </Button>
           </form>
+          <DeleteButton
+            id={prep.id}
+            name={prep.name}
+            explanation="The Prep and its Recipe are removed for good. A Prep used in another Recipe can't be deleted."
+            action={remove}
+            pending={deleting}
+          />
         </div>
       </TableCell>
     </TableRow>
