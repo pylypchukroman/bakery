@@ -19,8 +19,8 @@ export function todayIn(timezone: string, now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(now);
 }
 
-/** The current date (yyyy-mm-dd) and time of day (HH:MM, 24-hour) in the given timezone. */
-export function nowIn(timezone: string): { date: string; time: string } {
+/** The date (yyyy-mm-dd) and time of day (HH:MM, 24-hour) in the given timezone at `now`. */
+export function nowIn(timezone: string, now: Date = new Date()): { date: string; time: string } {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
     year: "numeric",
@@ -29,7 +29,7 @@ export function nowIn(timezone: string): { date: string; time: string } {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(new Date());
+  }).formatToParts(now);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   return { date: `${part("year")}-${part("month")}-${part("day")}`, time: `${part("hour")}:${part("minute")}` };
 }

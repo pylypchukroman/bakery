@@ -6,7 +6,8 @@ import { purchaseOrder, purchaseOrderLine } from "../db/schema";
 // - received: the quantities received on Purchase Orders dated after the latest Stock Count's date
 //   and up to a day. A receipt on the count's own date is already in the count, which is taken at
 //   the end of its date.
-// - on order: the ordered quantities of open Purchase Orders expected from one day to another. An
+// - on order: the ordered quantities of open Purchase Orders expected from one day to another (the
+//   last day can differ per Stock Item, as it does on the Purchase List). An
 //   open Purchase Order whose expected date has passed never arrived: it adds nothing until received.
 
 /**
@@ -25,15 +26,20 @@ export function receivedSinceCount(organizationId: string, latestCounts: SQL, up
     group by la.stock_item_id`;
 }
 
-/** Per Stock Item (stock_item_id, quantity): ordered on open Purchase Orders expected from `from` to `to`, both included. */
-export function onOrderBetween(organizationId: string, from: string, to: string): SQL {
+/**
+ * Per Stock Item (stock_item_id, quantity): ordered on open Purchase Orders expected from `from` to
+ * the item's own last day, both included. `windows` names a relation with one row per Stock Item:
+ * (stock_item_id, until).
+ */
+export function onOrderBetween(organizationId: string, from: string, windows: SQL): SQL {
   return sql`
-    select ${purchaseOrderLine.stockItemId} as stock_item_id, sum(${purchaseOrderLine.orderedQuantity}) as quantity
-    from ${purchaseOrderLine}
+    select w.stock_item_id, sum(${purchaseOrderLine.orderedQuantity}) as quantity
+    from ${windows} w
+    join ${purchaseOrderLine} on ${purchaseOrderLine.stockItemId} = w.stock_item_id
+                             and ${purchaseOrderLine.organizationId} = ${organizationId}
     join ${purchaseOrder} on ${purchaseOrder.id} = ${purchaseOrderLine.purchaseOrderId}
                          and ${purchaseOrder.organizationId} = ${organizationId}
-    where ${purchaseOrderLine.organizationId} = ${organizationId}
-      and ${purchaseOrder.receivedDate} is null
-      and ${purchaseOrder.expectedDeliveryDate} between ${from} and ${to}
-    group by ${purchaseOrderLine.stockItemId}`;
+    where ${purchaseOrder.receivedDate} is null
+      and ${purchaseOrder.expectedDeliveryDate} between ${from} and w.until
+    group by w.stock_item_id`;
 }

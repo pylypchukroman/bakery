@@ -41,15 +41,15 @@ export type DemandEntry = {
 };
 
 /**
- * Demand per Product per Delivery Date over the range, by date; a Product and date with no
- * Demand is left out. Every role may read it.
+ * Demand per Product per Delivery Date over the range, by date, as it stands at `now`; a Product
+ * and date with no Demand is left out. Every role may read it.
  */
-export async function listDemand(ctx: RequestContext, range: DemandRange): Promise<DemandEntry[]> {
+export async function listDemand(ctx: RequestContext, range: DemandRange, at: Date = new Date()): Promise<DemandEntry[]> {
   requireRole(ctx, ...ROLES);
   const dates = datesIn(range);
   const org = ctx.organizationId;
   const [{ timezone }, cutoff] = await Promise.all([getOrganization(ctx), getOrderCutoff(ctx)]);
-  const now = nowIn(timezone);
+  const now = nowIn(timezone, at);
   const db = getDb();
 
   const historyFrom = addDays(range.from, -7 * FORECAST_WEEKS);
