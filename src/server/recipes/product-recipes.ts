@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
+import { checkNewProduct, insertProduct, type Product } from "../catalog/products";
 import { getDb } from "../db/client";
 import { product } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
@@ -43,6 +45,31 @@ export async function saveProductRecipe(
     await replaceLines(tx, ctx, { productId }, lines);
   });
   return getProductRecipe(ctx, productId);
+}
+
+/**
+ * Creates a Product and its Recipe for one unit together, in one transaction under the
+ * Recipe-graph lock. Anything wrong creates nothing, and the ValidationError lists every
+ * problem: the name first, then the lines. At least one line is required.
+ */
+export async function createProductWithRecipe(
+  ctx: RequestContext,
+  input: { name: string; lines: RecipeLineInput[] },
+): Promise<Product> {
+  requireRole(ctx, "org_admin");
+  return getDb().transaction(async (tx) => {
+    await lockRecipeGraph(tx, ctx);
+    const checked = await checkNewProduct(tx, ctx, input);
+    // The new Product's id is chosen now, so its (still empty) Recipe is the owner the lines are checked for.
+    const owner = { productId: randomUUID() };
+    const { lines, problems } = await checkLines(tx, ctx, owner, input.lines);
+    if (input.lines.length === 0) problems.push("A new Product needs at least one Recipe line.");
+    const all = [...checked.problems, ...problems];
+    if (!checked.name || all.length > 0) throw new ValidationError(all);
+    const created = await insertProduct(tx, ctx, { id: owner.productId, name: checked.name });
+    await replaceLines(tx, ctx, owner, lines);
+    return created;
+  });
 }
 
 function ownProduct(ctx: RequestContext, id: string) {

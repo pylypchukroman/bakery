@@ -3,7 +3,7 @@ import { createCustomer, createProduct } from "../catalog";
 import { addDays, todayIn } from "../dates";
 import { createOrganizationWithAdmin } from "../organizations";
 import { deleteOrder, saveOrder } from "../orders";
-import { createPrep, savePrepRecipe, saveProductRecipe } from "../recipes";
+import { createPrep, createPrepWithRecipe, createProductWithRecipe, savePrepRecipe, saveProductRecipe } from "../recipes";
 import type { RequestContext } from "../request-context";
 import { createStockItem, listStockOnHand, saveStockCount } from ".";
 
@@ -74,6 +74,36 @@ describe("stock: Stock on Hand today", () => {
       ["Bags", "500", "90", "410"],
       ["Butter", "10", "1.8", "8.2"],
       ["Flour", "25", "3", "22"],
+    ]);
+  });
+
+  it("charges a Product created with its Recipe in one go, through that Recipe", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const bags = await createStockItem(admin, { name: "Bags", kind: "packaging", unit: "each" });
+    // Baguette dough makes 1.6 kg from 1000 g flour. One baguette uses 400 g of dough and 1 bag.
+    const dough = await createPrepWithRecipe(admin, {
+      name: "Baguette dough",
+      type: "dough",
+      yieldQuantity: "1.6",
+      yieldUnit: "kg",
+      lines: [stock(flour.id, "1000")],
+    });
+    const baguette = await createProductWithRecipe(admin, { name: "Baguette", lines: [prepLine(dough.id, "400"), stock(bags.id, "1")] });
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    await saveStockCount(admin, {
+      date: day(-1),
+      lines: [
+        { stockItemId: flour.id, quantity: "20" },
+        { stockItemId: bags.id, quantity: "100" },
+      ],
+    });
+    await order(admin, cafe.id, day(0), baguette.id, 40);
+
+    // 40 baguettes → 16 kg of dough → flour 16 × 1000/1600 = 10 kg; 40 bags.
+    expect(await onHand(admin)).toEqual([
+      ["Bags", "100", "40", "60"],
+      ["Flour", "20", "10", "10"],
     ]);
   });
 

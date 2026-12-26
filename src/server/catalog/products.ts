@@ -35,27 +35,68 @@ export async function createProduct(ctx: RequestContext, input: { name: string }
   requireRole(ctx, "org_admin");
   const name = validName(input.name);
   await assertNameFree(ctx, name);
+  return getDb().transaction((tx) => insertProduct(tx, ctx, { id: randomUUID(), name }));
+}
+
+/**
+ * Checks a new Product's name: not empty, not another Product's name, and not a name
+ * already matched to another Product. Lists every problem; `name` is null when there's any.
+ */
+export async function checkNewProduct(
+  db: Queryable,
+  ctx: RequestContext,
+  input: { name: string },
+): Promise<{ name: string | null; problems: string[] }> {
+  const name = cleanName(input.name);
+  if (!name) return { name: null, problems: [EMPTY_NAME] };
+  const clash = await nameHolder(db, ctx, name);
+  if (clash) return { name: null, problems: [nameTaken(clash.name).message] };
+  const aliasProblem = await aliasHolder(db, ctx, name);
+  if (aliasProblem) return { name: null, problems: [aliasProblem] };
+  return { name, problems: [] };
+}
+
+/**
+ * Inserts a Product with a checked name, inside the caller's transaction, taking the name
+ * over from the Order Sheet aliases. Two creates racing for one name: the loser is refused
+ * as a taken name.
+ */
+export async function insertProduct(db: Queryable, ctx: RequestContext, values: { id: string; name: string }): Promise<Product> {
   try {
-    return await getDb().transaction(async (tx) => {
-      await claimNameFromAliases(tx, ctx, "Product", name);
-      const [row] = await tx
-        .insert(product)
-        .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name) })
-        .returning(columns);
-      return row;
-    });
+    await claimNameFromAliases(db, ctx, "Product", values.name);
+    const [row] = await db
+      .insert(product)
+      .values({ organizationId: ctx.organizationId, nameKey: nameKey(values.name), ...values })
+      .returning(columns);
+    return row;
   } catch (error) {
-    if (isUniqueViolation(error)) throw nameTaken(name);
+    if (isUniqueViolation(error)) throw nameTaken(values.name);
     throw error;
   }
 }
 
-/** Throws if another Product in the Organization already has this name (ignoring case and spaces). */
-async function assertNameFree(ctx: RequestContext, name: string, exceptId?: string) {
-  const [clash] = await getDb()
-    .select(columns)
+/** The problem a name already matched to another Product would be, if it is. */
+async function aliasHolder(db: Queryable, ctx: RequestContext, name: string): Promise<string | undefined> {
+  try {
+    await claimNameFromAliases(db, ctx, "Product", name);
+  } catch (error) {
+    if (error instanceof ValidationError) return error.message;
+    throw error;
+  }
+}
+
+/** The Product in the Organization that already has this name (ignoring case and spaces), if any. */
+async function nameHolder(db: Queryable, ctx: RequestContext, name: string) {
+  const [clash] = await db
+    .select({ id: product.id, name: product.name })
     .from(product)
     .where(and(eq(product.organizationId, ctx.organizationId), eq(product.nameKey, nameKey(name))));
+  return clash;
+}
+
+/** Throws if another Product in the Organization already has this name (ignoring case and spaces). */
+async function assertNameFree(ctx: RequestContext, name: string, exceptId?: string) {
+  const clash = await nameHolder(getDb(), ctx, name);
   if (clash && clash.id !== exceptId) throw nameTaken(clash.name);
 }
 
@@ -100,9 +141,11 @@ async function update(ctx: RequestContext, id: string, values: Partial<typeof pr
   return row;
 }
 
+const EMPTY_NAME = "Product name can't be empty.";
+
 function validName(raw: string): string {
   const name = cleanName(raw);
-  if (!name) throw new ValidationError("Product name can't be empty.");
+  if (!name) throw new ValidationError(EMPTY_NAME);
   return name;
 }
 
