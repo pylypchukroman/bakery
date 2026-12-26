@@ -3,8 +3,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { listProductAliases, listProducts, type ProductAlias } from "@/server/catalog";
 import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
+import { listRecipeComponents } from "@/server/recipes";
 import { ActiveBadge } from "@/components/active-badge";
-import { AliasList, CreateProductForm, ProductRow } from "./product-forms";
+import { AliasList, NewProductDialog, ProductRow } from "./product-forms";
 
 export default async function ProductsPage() {
   const ctx = await requirePageContext();
@@ -21,7 +22,7 @@ export default async function ProductsPage() {
   return (
     <>
       <h1>Products</h1>
-      {canEdit && <CreateProductForm />}
+      {canEdit && <NewProductDialog components={await listRecipeComponents(ctx)} />}
       {products.length === 0 ? (
         <p className="text-muted-foreground">No Products yet.</p>
       ) : (

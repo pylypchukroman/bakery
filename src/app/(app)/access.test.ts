@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCustomer, createProduct, listCustomers, listProducts } from "@/server/catalog";
 import { listInvitations } from "@/server/organizations";
 import { listOrders } from "@/server/orders";
+import { createStockItem } from "@/server/stock";
 import { exampleBakery, exampleSheet, newBakery } from "../../../tests/support/example-sheets";
 import { signIn } from "../../../tests/support/sign-in";
 
@@ -64,7 +65,7 @@ beforeEach(() => {
 describe("products", () => {
   it("refuses every page and action without a session", async () => {
     await expectSignIn(() => pages.products());
-    await expectSignIn(() => products.createProductAction(null, form({ name: "Rye" })));
+    await expectSignIn(() => products.createProductWithRecipeAction(form({ name: "Rye", component: ["stock_item:x"], quantity: ["1"] })));
     await expectSignIn(() => products.renameProductAction(null, form({ id: "x", name: "Rye" })));
     await expectSignIn(() => products.setProductActiveAction(null, form({ id: "x", active: "false" })));
     await expectSignIn(() => products.removeProductAliasAction(null, form({ aliasId: "x" })));
@@ -73,7 +74,13 @@ describe("products", () => {
   it("creates in the session's Organization, whatever the request names", async () => {
     const { a, b } = await twoBakeries();
 
-    expect(await products.createProductAction(null, form({ name: "Rye Sourdough" }, b.admin.organizationId))).toBeNull();
+    const bag = await createStockItem(a.admin, { name: "Bag", kind: "packaging", unit: "each" });
+
+    expect(
+      await products.createProductWithRecipeAction(
+        form({ name: "Rye Sourdough", component: [`stock_item:${bag.id}`], quantity: ["1"] }, b.admin.organizationId),
+      ),
+    ).toEqual({ created: "Rye Sourdough" });
 
     expect((await listProducts(a.admin)).map((p) => p.name)).toContain("Rye Sourdough");
     expect(await listProducts(b.admin)).toEqual([]);
