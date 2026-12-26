@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, type ReactNode } from "react";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,7 +65,8 @@ export function CreateStockItemForm() {
   );
 }
 
-export function StockItemRow({ item }: { item: StockItem }) {
+/** An editable Stock Item row; `countCells` are the Stock on Hand cells between Unit and Status. */
+export function StockItemRow({ item, countCells }: { item: StockItem; countCells: ReactNode }) {
   const [renameError, rename, renaming] = useActionState(renameStockItemAction, null);
   const [kindError, setKind, settingKind] = useActionState(setStockItemKindAction, null);
   const [toggleError, toggle, toggling] = useActionState(setStockItemActiveAction, null);
@@ -98,6 +99,7 @@ export function StockItemRow({ item }: { item: StockItem }) {
         </form>
       </TableCell>
       <TableCell>{item.unit}</TableCell>
+      {countCells}
       <TableCell>
         <ActiveBadge active={item.active} />
       </TableCell>

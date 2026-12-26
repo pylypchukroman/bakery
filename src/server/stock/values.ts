@@ -6,6 +6,9 @@ export type StockItemKind = (typeof STOCK_ITEM_KINDS)[number];
 export const STOCK_UNITS = ["kg", "l", "each"] as const;
 export type StockUnit = (typeof STOCK_UNITS)[number];
 
+/** Decimals a Stock Item's quantities are counted and shown to, by unit. */
+export const UNIT_DECIMALS: Record<StockUnit, number> = { kg: 3, l: 3, each: 2 };
+
 export const STOCK_ITEM_KIND_LABELS: Record<StockItemKind, string> = {
   ingredient: "Ingredient",
   packaging: "Packaging",

@@ -240,6 +240,47 @@ export const recipeLine = pgTable(
   ],
 );
 
+/**
+ * Stock: a physical count of Stock Items on the shelves, taken at the end of its date.
+ * At most one per date per Organization; a Stock Item left out wasn't counted that time.
+ */
+export const stockCount = pgTable(
+  "stock_count",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stock_count_organization_date_uq").on(t.organizationId, t.date)],
+);
+
+/** Stock: one Stock Item's counted quantity on a Stock Count, in the Stock Item's unit. */
+export const stockCountLine = pgTable(
+  "stock_count_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    stockCountId: text("stock_count_id")
+      .notNull()
+      .references(() => stockCount.id, { onDelete: "cascade" }),
+    stockItemId: text("stock_item_id")
+      .notNull()
+      .references(() => stockItem.id),
+    quantity: numeric("quantity", { precision: 14, scale: 4 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("stock_count_line_count_item_uq").on(t.stockCountId, t.stockItemId),
+    index("stock_count_line_organization_item_idx").on(t.organizationId, t.stockItemId),
+    check("stock_count_line_quantity_not_negative", sql`${t.quantity} >= 0`),
+  ],
+);
+
 /** Catalog: a wholesale business the bakery delivers to. */
 export const customer = pgTable(
   "customer",

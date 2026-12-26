@@ -64,6 +64,13 @@
       "when": 1798084732654,
       "tag": "0008_recipe_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798086866115,
+      "tag": "0009_stock_counts",
+      "breakpoints": true
     }
   ]
 }
