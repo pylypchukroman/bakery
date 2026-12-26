@@ -1,5 +1,5 @@
 {
-  "id": "5d5a307f-ce9d-4d7d-9de4-c07a653b2533",
+  "id": "b274bb0b-4399-4f06-a89f-d16672fe870f",
   "prevId": "24cfe90b-de0b-4e5b-9b42-3bc757e9095c",
   "version": "7",
   "dialect": "postgresql",
@@ -1122,20 +1122,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "order_cutoff_days_before": {
-          "name": "order_cutoff_days_before",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "order_cutoff_time": {
-          "name": "order_cutoff_time",
-          "type": "time",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'14:00'"
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -1163,12 +1149,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "organization_settings_order_cutoff_days_range": {
-          "name": "organization_settings_order_cutoff_days_range",
-          "value": "\"organization_settings\".\"order_cutoff_days_before\" between 0 and 30"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.prep": {
@@ -2122,6 +2103,130 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.supplier": {
+      "name": "supplier",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "delivery_weekdays": {
+          "name": "delivery_weekdays",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::integer[]"
+        },
+        "deadline_days_before": {
+          "name": "deadline_days_before",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "deadline_time": {
+          "name": "deadline_time",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'14:00'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "supplier_organization_name_key_uq": {
+          "name": "supplier_organization_name_key_uq",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "supplier_organization_id_organization_id_fk": {
+          "name": "supplier_organization_id_organization_id_fk",
+          "tableFrom": "supplier",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "supplier_delivery_weekdays_valid": {
+          "name": "supplier_delivery_weekdays_valid",
+          "value": "\"supplier\".\"delivery_weekdays\" <@ array[1,2,3,4,5,6,7]"
+        },
+        "supplier_deadline_days_before_not_negative": {
+          "name": "supplier_deadline_days_before_not_negative",
+          "value": "\"supplier\".\"deadline_days_before\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.user": {

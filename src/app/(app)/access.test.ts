@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCustomer, createProduct, listCustomers, listProducts } from "@/server/catalog";
 import { listInvitations } from "@/server/organizations";
 import { listOrders } from "@/server/orders";
+import { listSuppliers } from "@/server/purchasing";
 import { createStockItem } from "@/server/stock";
 import { exampleBakery, exampleSheet, newBakery } from "../../../tests/support/example-sheets";
 import { signIn } from "../../../tests/support/sign-in";
@@ -19,6 +20,7 @@ const products = await import("./products/actions");
 const orders = await import("./orders/actions");
 const importing = await import("./orders/import/actions");
 const settings = await import("./settings/actions");
+const suppliers = await import("./suppliers/actions");
 const pages = {
   customers: (await import("./customers/page")).default,
   products: (await import("./products/page")).default,
@@ -28,6 +30,7 @@ const pages = {
   editOrder: (await import("./orders/[id]/edit/page")).default,
   importing: (await import("./orders/import/page")).default,
   settings: (await import("./settings/page")).default,
+  suppliers: (await import("./suppliers/page")).default,
 };
 
 const ALL = { from: "2026-01-01", to: "2027-12-31" };
@@ -84,6 +87,39 @@ describe("products", () => {
 
     expect((await listProducts(a.admin)).map((p) => p.name)).toContain("Rye Sourdough");
     expect(await listProducts(b.admin)).toEqual([]);
+  });
+});
+
+describe("suppliers", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.suppliers());
+    await expectSignIn(() => suppliers.createSupplierAction(null, form({ name: "Dairy Co" })));
+    await expectSignIn(() => suppliers.renameSupplierAction(null, form({ id: "x", name: "Dairy" })));
+    await expectSignIn(() =>
+      suppliers.setSupplierScheduleAction(null, form({ id: "x", deliveryWeekdays: ["1"], deadlineDaysBefore: "1", deadlineTime: "14:00" })),
+    );
+    await expectSignIn(() => suppliers.setSupplierActiveAction(null, form({ id: "x", active: "false" })));
+  });
+
+  it("creates and schedules in the session's Organization, whatever the request names; a blank deadline is refused", async () => {
+    const { a, b } = await twoBakeries();
+
+    expect(await suppliers.createSupplierAction(null, form({ name: "Dairy Co" }, b.admin.organizationId))).toBeNull();
+    const [dairy] = await listSuppliers(a.admin);
+    expect(
+      await suppliers.setSupplierScheduleAction(
+        null,
+        form({ id: dairy.id, deliveryWeekdays: ["5", "2"], deadlineDaysBefore: "2", deadlineTime: "14:00" }),
+      ),
+    ).toBeNull();
+    expect(
+      await suppliers.setSupplierScheduleAction(null, form({ id: dairy.id, deadlineDaysBefore: "", deadlineTime: "14:00" })),
+    ).toBe("The order deadline is a whole number of days before delivery, 0 or more.");
+
+    expect(await listSuppliers(a.admin)).toMatchObject([
+      { name: "Dairy Co", deliveryWeekdays: [2, 5], deadlineDaysBefore: 2, deadlineTime: "14:00" },
+    ]);
+    expect(await listSuppliers(b.admin)).toEqual([]);
   });
 });
 
