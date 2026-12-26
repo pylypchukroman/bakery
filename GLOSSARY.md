@@ -58,12 +58,16 @@ _Avoid_: Requirement, need
 A baked good the bakery sells to Customers, such as a sourdough loaf or a croissant.
 _Avoid_: Item, SKU, good
 
-**Dough**:
-An intermediate the bakery mixes and then divides into Products, such as croissant dough or levain; a Dough may contain other Doughs.
-_Avoid_: Base, batter, pre-ferment (for the general concept)
+**Prep**:
+Anything the bakery makes and then uses in other Recipes, such as croissant dough, levain, almond cream or caramel sauce; a Prep may contain Stock Items and other Preps.
+_Avoid_: Dough (except as a Prep type), intermediate, base, semi-finished, sub-recipe
+
+**Prep type**:
+What a Prep is, from a fixed list: Dough, Pastry, Cream, Sauce, Filling, Glaze or Other. A label only: it never limits which Prep may contain which.
+_Avoid_: Category, kind
 
 **Recipe**:
-The quantities of Stock Items and Doughs needed to make one unit of a Product or a Dough.
+The quantities of Stock Items and Preps for a batch of a Prep, with the quantity the batch yields, or for one unit of a Product.
 _Avoid_: Formula, BOM
 
 **Production Buffer**:
@@ -93,8 +97,12 @@ A business the bakery buys Stock Items from.
 _Avoid_: Vendor, wholesaler
 
 **Stock on Hand**:
-The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by planned usage and deliveries since.
+The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by usage and deliveries since. Until the Production Plan exists, usage is Orders × Recipe on each Delivery Date (see ADR-0004); afterwards it is the Production Plan × Recipe.
 _Avoid_: Inventory, balance
+
+**Projected Stock on Hand**:
+The Stock on Hand a Stock Item is expected to have at the end of the horizon (7 days ahead), once the Orders already entered for those days are taken off.
+_Avoid_: Forecast stock, future balance
 
 **Stock Count**:
 A physical count of Stock Items on the shelves, which resets Stock on Hand.

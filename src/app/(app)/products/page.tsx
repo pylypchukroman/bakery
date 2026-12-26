@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listProductAliases, listProducts, type ProductAlias } from "@/server/catalog";
 import { ForbiddenError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { ActiveBadge, AliasList, CreateProductForm, ProductRow } from "./product-forms";
+import { ActiveBadge } from "@/components/active-badge";
+import { AliasList, CreateProductForm, ProductRow } from "./product-forms";
 
 export default async function ProductsPage() {
   const ctx = await requirePageContext();
@@ -42,7 +44,9 @@ export default async function ProductsPage() {
                 <ProductRow key={product.id} product={product} aliases={aliasesOf.get(product.id) ?? []} />
               ) : (
                 <TableRow key={product.id}>
-                  <TableCell>{product.name}</TableCell>
+                  <TableCell>
+                    <Link href={`/products/${product.id}`}>{product.name}</Link>
+                  </TableCell>
                   <TableCell>
                     <ActiveBadge active={product.active} />
                   </TableCell>

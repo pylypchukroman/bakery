@@ -5,7 +5,9 @@ import { z } from "zod";
 import { createProduct, deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
 import { domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
+import { saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
+import { type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -19,7 +21,7 @@ async function run(operation: (ctx: RequestContext) => Promise<unknown>): Promis
     if (message === undefined) throw error;
     return message;
   }
-  revalidatePath("/products");
+  revalidatePath("/products", "layout");
   return null;
 }
 
@@ -48,4 +50,9 @@ export async function setProductActiveAction(_prev: ActionResult, form: FormData
 
 export async function removeProductAliasAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
   return run((ctx) => removeProductAlias(ctx, parseForm(alias, form).aliasId));
+}
+
+/** Saves every line of a Product's Recipe. */
+export async function saveProductRecipeAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
+  return saveRecipeForm(form, "/products", (ctx, id, lines) => saveProductRecipe(ctx, id, { lines }));
 }

@@ -19,7 +19,7 @@ The previous plan kept only spec + demand + planner in the MVP and postponed rec
 Now in scope:
 
 - **A database of all Orders**, imported from Order Sheets (Excel spreadsheets) for both history and live demand. Ordermentum CSV import comes later, once a real export is available.
-- **Recipes** on two levels: Dough → Product.
+- **Recipes** on two levels: Prep → Product.
 - **Stock**: Stock Counts, Purchase Orders, and a Purchase List per Supplier.
 - **Forecast** of Product demand from past periods.
 
@@ -74,7 +74,7 @@ flowchart TD
   spec[Product stages + Production Buffer] --> plan
   plan --> sheets[Mix / Shape / Bake sheets]
   plan --> usage[Stock Item usage by date]
-  recipes[Recipes: Dough → Product] --> usage
+  recipes[Recipes: Prep → Product] --> usage
   usage --> stock[Stock on Hand]
   counts[Stock Counts] --> stock
   received[Purchase Orders received] --> stock
@@ -86,7 +86,7 @@ flowchart TD
 2. **Demand** per Product and Delivery Date: before the Order Cutoff, the larger of (Orders, Forecast); after it, Orders only.
 3. The **Production Plan** spreads Demand + Production Buffer across work dates and shifts according to each product's stages.
 4. **Recipes** turn the plan into Stock Item usage by date.
-5. **Stock on Hand** = last Stock Count − planned usage + Purchase Orders received.
+5. **Stock on Hand** = last Stock Count − planned usage + Purchase Orders received. Until the Production Plan exists, usage is Orders × Recipe on each Delivery Date ([ADR-0004](adr/0004-stock-usage-from-orders-until-production-plan.md)).
 6. The **Purchase List** shows what to order from each Supplier, and by when.
 7. Manual overrides of the plan and the Forecast never change the Orders.
 
@@ -135,10 +135,10 @@ Product spec fields:
 
 ### Recipes
 
-- A **Dough** (croissant dough, levain, sourdough base) has its own Recipe per kg and may contain other Doughs.
-- A **Product** uses a weight of Dough plus extras (chocolate, seeds) and Packaging.
+- A **Prep** (croissant dough, levain, sourdough base, pastry cream, caramel sauce) has its own Recipe per batch and may contain other Preps.
+- A **Product** uses a weight of a Prep plus extras (chocolate, seeds) and Packaging.
 - Each Recipe line is consumed at a particular stage. Defaults:
-  - a Dough's Ingredients on that Dough's mix day;
+  - a Prep's Ingredients on that Prep's mix day;
   - a Product's extras on its shape/bake day;
   - Packaging on the Delivery Date.
 - The stage can be changed for any line.
@@ -148,10 +148,11 @@ Hydration as a separate tool, and costing: not now.
 
 ### Stock and purchasing
 
-- A **Stock Item** is an Ingredient or Packaging, with a base unit (kg, g, each).
+- A **Stock Item** is an Ingredient or Packaging, with a base unit (kg, l, each), fixed once it exists.
 - Each Stock Item has one preferred **Supplier**, a pack size, and a **Safety Stock** (default 0).
 - Each Supplier has a lead time / order deadline and delivery days.
 - A **Stock Count** is a physical count that resets Stock on Hand.
+- **Stock on Hand today** is calculated, never stored: latest Stock Count − usage from Delivery Dates after its date up to today. For now usage comes from Orders × Recipe, not the Production Plan; see [ADR-0004](adr/0004-stock-usage-from-orders-until-production-plan.md).
 - A **Purchase Order** records "ordered from Supplier"; the orders themselves are still placed by phone/email. Receiving it adds the quantity to Stock on Hand.
 - **Purchase List** per Supplier: need until the next delivery − Stock on Hand − already ordered + Safety Stock, rounded up to whole packs, with an "order by" date.
 
@@ -160,7 +161,7 @@ Hydration as a separate tool, and costing: not now.
 ## Build order
 
 1. **Orders**: database, Order Sheet import, manual entry.
-2. **Recipes + Production Plan**: Products, Doughs, stages; mix/shape/bake sheets from real Orders.
+2. **Recipes + Production Plan**: Products, Preps, stages; mix/shape/bake sheets from real Orders.
 3. **Stock and purchasing**: Stock Counts, Purchase Orders, Purchase List.
 4. **Forecast**: prediction, and Demand that includes the Forecast before the cutoff.
 
@@ -184,9 +185,9 @@ Every table has `organizationId`.
 - `ImportBatch` (file, when, who, result)
 - `Product`, `ProductCategory`, `ProductAlias` (name from a sheet → Product)
 - `ProductStage`
-- `Dough`
-- `RecipeLine` (owner: Product or Dough; component: Stock Item or Dough; quantity; consumption stage)
-- `ProductionPlan` (per `workDate`), `ProductionPlanLine` (product/dough, stage, qty, batchCount, trayCount, overrideQty)
+- `Prep` (type: dough, pastry, cream, sauce, filling, glaze or other; yield in kg, l or each)
+- `RecipeLine` (owner: Product or Prep; component: Stock Item or Prep; quantity; consumption stage)
+- `ProductionPlan` (per `workDate`), `ProductionPlanLine` (product/prep, stage, qty, batchCount, trayCount, overrideQty)
 - `StockItem` (kind: ingredient | packaging, unit, packSize, safetyStock, preferredSupplierId)
 - `Supplier` (leadTime, delivery days)
 - `StockCount`, `StockCountLine`
@@ -220,7 +221,7 @@ The portfolio complexity here is **the domain engine and tenancy**, not the numb
 - `auth`, `organizations`, `users`
 - `orders` (import, manual entry, aliases)
 - `customers`
-- `products` (stages, recipes), `doughs`
+- `products` (stages, recipes), `preps`
 - `production` (generate, get-by-date, override, print)
 - `stock` (items, counts, on-hand)
 - `purchasing` (suppliers, purchase list, purchase orders)
@@ -231,7 +232,7 @@ UI: one application:
 
 - `/production`, `/production/[date]`: shift plan
 - `/orders`, `/orders/import`
-- `/products`, `/products/[id]`, `/doughs`
+- `/products`, `/products/[id]`, `/preps`
 - `/stock`, `/stock/count`
 - `/purchasing`, `/suppliers`
 - `/forecast`
@@ -254,7 +255,7 @@ Typical mistakes we avoid: "SUM(qty) as bake list" and "SUM(recipe × orders) as
 **Phase 0: your process on paper (required before code)**
 
 - 8–15 real SKUs: name, delivery days, stages relative to delivery, batch / deck, buffer.
-- Doughs and Recipes for those SKUs.
+- Preps and Recipes for those SKUs.
 - 10–20 main Stock Items: Supplier, pack size, lead time, delivery days.
 - Your real orders moved into the Order Sheet format (start from `data/examples/orders-example.xlsx`).
 
@@ -274,7 +275,7 @@ DoD: the full order history is in the database; re-importing the same file dupli
 
 **Phase 3: Recipes + Planner**
 
-Stages, Doughs, Recipes, `generatePlan(orgId, from, to)`: deterministic and covered by tests.
+Stages, Preps, Recipes, `generatePlan(orgId, from, to)`: deterministic and covered by tests.
 
 DoD: a croissant delivered on Wednesday appears in mix/shape on the right work days, and the mix sheet shows kg of dough, not pieces.
 
@@ -306,7 +307,7 @@ DoD: forecast error per Product is visible on past weeks; the 7-day plan never f
 4. Customers, CustomerAlias, Products, ProductAlias.
 5. Order Sheet parser + ImportBatch, tested against `orders-example.xlsx` and `orders-example-errors.xlsx`.
 6. Idempotent import and manual Order entry.
-7. Stages, Doughs, RecipeLines.
+7. Stages, Preps, RecipeLines.
 8. `generatePlan(orgId, from, to)`: tests on 2–3 SKUs.
 9. The `/production/[date]` page (mix / shape / bake) + printing.
 10. Override + audit.
@@ -319,7 +320,7 @@ DoD: forecast error per Product is visible on past weeks; the 7-day plan never f
 - For each: when are mix, shape, retard and bake relative to dispatch time?
 - Do you plan by calendar day or by shift (14:00–22:00 / 22:00–6:00)?
 - Do you bake extra? How much, and for what?
-- Which Doughs are shared by several products?
+- Which Preps are shared by several products?
 - Which ingredients run out most often? Who supplies them, how often do they deliver, and how far ahead must you order?
 - What breaks a week: holidays, a broken oven, a late hotel order?
 - What is the sheet today: Excel, paper, memory? What is on it, and what is missing?

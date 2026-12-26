@@ -2,7 +2,7 @@ import type { Role } from "@/server/organizations/roles";
 
 export type NavItem = { href: string; label: string };
 
-/** The header's pages for a role: Settings for org_admin only; bakers see none of the office pages. */
+/** The header's pages for a role: Settings for org_admin only; bakers see Stock but none of the office pages (Products, Customers, Orders, Preps). */
 export function navItemsFor(role: Role): NavItem[] {
   return [
     { href: "/", label: "Home" },
@@ -12,7 +12,9 @@ export function navItemsFor(role: Role): NavItem[] {
           { href: "/products", label: "Products" },
           { href: "/customers", label: "Customers" },
           { href: "/orders", label: "Orders" },
+          { href: "/preps", label: "Preps" },
         ]),
+    { href: "/stock", label: "Stock" },
     ...(role === "org_admin" ? [{ href: "/settings", label: "Settings" }] : []),
   ];
 }

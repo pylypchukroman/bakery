@@ -14,10 +14,18 @@ export class ForbiddenError extends Error {
   }
 }
 
-/** Input that breaks a domain rule. The message is safe to show to the user. */
+/**
+ * Input that breaks a domain rule. The message is safe to show to the user.
+ * When one input breaks several rules (a whole Recipe), `problems` lists each one
+ * and the message joins them; otherwise `problems` is just the message.
+ */
 export class ValidationError extends Error {
-  constructor(message: string) {
-    super(message);
+  readonly problems: string[];
+
+  constructor(message: string | string[]) {
+    const problems = typeof message === "string" ? [message] : message;
+    super(problems.join(" "));
     this.name = "ValidationError";
+    this.problems = problems;
   }
 }

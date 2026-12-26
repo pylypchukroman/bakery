@@ -6,12 +6,16 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { PREP_TYPES } from "../recipes/values";
+import { STOCK_ITEM_KINDS, STOCK_UNITS } from "../stock/values";
 
 // Auth tables in the shape Better Auth (core + organization plugin) expects.
 // Better Auth owns writes to these; domain code reads them through the organizations module.
@@ -144,6 +148,144 @@ export const product = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("product_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
+
+/** Stock: whether a Stock Item goes into the food or holds or labels a Product. */
+export const stockItemKind = pgEnum("stock_item_kind", STOCK_ITEM_KINDS);
+
+/** Stock: the base unit every quantity of a Stock Item is kept in. Fixed once the Stock Item exists. */
+export const stockUnit = pgEnum("stock_unit", STOCK_UNITS);
+
+/**
+ * Stock: anything the bakery buys and counts. `nameKey` is the name normalised by
+ * `nameKey()` in src/server/catalog/names.ts; uniqueness per Organization is on it.
+ */
+export const stockItem = pgTable(
+  "stock_item",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    kind: stockItemKind("kind").notNull(),
+    unit: stockUnit("unit").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
+
+/** Recipes: what a Prep is, as a label only. Existing Preps were all doughs. */
+export const prepType = pgEnum("prep_type", PREP_TYPES);
+
+/**
+ * Recipes: anything the bakery makes and then uses in other Recipes (croissant dough,
+ * levain, almond cream, caramel sauce). `yieldQuantity` is what one batch of its Recipe
+ * yields, an exact decimal in `yieldUnit` (fixed once the Prep exists).
+ * `nameKey` is the name normalised by `nameKey()` in src/server/catalog/names.ts;
+ * uniqueness is among Preps only, so a Prep may share a Product's name.
+ */
+export const prep = pgTable(
+  "prep",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    type: prepType("type").notNull().default("dough"),
+    yieldQuantity: numeric("yield_quantity", { precision: 12, scale: 3 }).notNull(),
+    yieldUnit: stockUnit("yield_unit").notNull().default("kg"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("prep_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    check("prep_yield_positive", sql`${t.yieldQuantity} > 0`),
+  ],
+);
+
+/**
+ * Recipes: one line of a Recipe. The owner is exactly one of a Product (per one unit)
+ * or a Prep (per batch); the component is exactly one of a Stock Item or a Prep.
+ * `quantity` is in the component's base unit (kg, l or each; a Prep's yield unit) as an
+ * exact decimal; it is entered and shown in g, ml or each. `position` keeps the order
+ * the lines were entered in. Deleting the owner deletes its lines; a component in use
+ * can't be deleted ("no action" rather than "restrict", checked at the end of the statement,
+ * so deleting a whole Organization still cascades).
+ */
+export const recipeLine = pgTable(
+  "recipe_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    productId: text("product_id").references(() => product.id, { onDelete: "cascade" }),
+    prepId: text("prep_id").references(() => prep.id, { onDelete: "cascade" }),
+    componentStockItemId: text("component_stock_item_id").references(() => stockItem.id, { onDelete: "no action" }),
+    componentPrepId: text("component_prep_id").references(() => prep.id, { onDelete: "no action" }),
+    quantity: numeric("quantity", { precision: 14, scale: 4 }).notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    check("recipe_line_one_owner", sql`num_nonnulls(${t.productId}, ${t.prepId}) = 1`),
+    check("recipe_line_one_component", sql`num_nonnulls(${t.componentStockItemId}, ${t.componentPrepId}) = 1`),
+    check("recipe_line_quantity_positive", sql`${t.quantity} > 0`),
+    // With exactly one owner and one component set, this is unique per (owner, component).
+    unique("recipe_line_owner_component_uq")
+      .on(t.productId, t.prepId, t.componentStockItemId, t.componentPrepId)
+      .nullsNotDistinct(),
+    index("recipe_line_prep_idx").on(t.prepId),
+    index("recipe_line_component_stock_item_idx").on(t.componentStockItemId),
+    index("recipe_line_component_prep_idx").on(t.componentPrepId),
+  ],
+);
+
+/**
+ * Stock: a physical count of Stock Items on the shelves, taken at the end of its date.
+ * At most one per date per Organization; a Stock Item left out wasn't counted that time.
+ */
+export const stockCount = pgTable(
+  "stock_count",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stock_count_organization_date_uq").on(t.organizationId, t.date)],
+);
+
+/** Stock: one Stock Item's counted quantity on a Stock Count, in the Stock Item's unit. */
+export const stockCountLine = pgTable(
+  "stock_count_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    stockCountId: text("stock_count_id")
+      .notNull()
+      .references(() => stockCount.id, { onDelete: "cascade" }),
+    stockItemId: text("stock_item_id")
+      .notNull()
+      .references(() => stockItem.id),
+    quantity: numeric("quantity", { precision: 14, scale: 4 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("stock_count_line_count_item_uq").on(t.stockCountId, t.stockItemId),
+    index("stock_count_line_organization_item_idx").on(t.organizationId, t.stockItemId),
+    check("stock_count_line_quantity_not_negative", sql`${t.quantity} >= 0`),
+  ],
 );
 
 /** Catalog: a wholesale business the bakery delivers to. */
