@@ -6,7 +6,9 @@ export {
   reactivateStockItem,
   renameStockItem,
   setStockItemKind,
+  setStockItemPurchasing,
   type StockItem,
+  type StockItemPurchasing,
 } from "./stock-items";
 export {
   deleteStockCount,

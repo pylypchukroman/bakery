@@ -85,6 +85,13 @@
       "when": 1798326898930,
       "tag": "0011_suppliers",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798327173365,
+      "tag": "0012_stock_item_purchasing",
+      "breakpoints": true
     }
   ]
 }

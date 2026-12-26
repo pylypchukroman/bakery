@@ -7,12 +7,12 @@ import { afterAll, describe, expect, it } from "vitest";
 import { getDb } from "../db/client";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
-import { createStockItem } from "../stock";
 import { getPrep, getPrepRecipe, listPreps } from ".";
 
 // The Doughs → Preps migration, checked from the outside: Doughs saved under the old
 // schema (the only setup that has to write SQL, since no public function writes it any
-// more) read back through the Recipes module once every migration has run.
+// more) read back through the Recipes module once every migration has run. The Stock Item
+// is written as SQL too: createStockItem writes columns added by later migrations.
 
 const RENAME_MIGRATION = "0010_preps";
 
@@ -46,8 +46,11 @@ describe("recipes: Doughs saved before the rename to Preps", () => {
       admin: { name: "Alice", email: "alice@a.test", password: "password-a-123" },
     });
     const admin: RequestContext = { ...a, role: "org_admin" };
-    const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
     const org = admin.organizationId;
+    const butter = { id: "butter" };
+    await db.execute(sql`
+      insert into stock_item (id, organization_id, name, name_key, kind, unit) values
+        ('butter', ${org}, 'Butter', 'butter', 'ingredient', 'kg')`);
     await db.execute(sql`
       insert into dough (id, organization_id, name, name_key, yield_kg) values
         ('levain', ${org}, 'Levain', 'levain', 1.25),

@@ -1,4 +1,13 @@
-/** Supplier schedule values: no database code, so pages and client forms can import them too. */
+/** Purchasing values: no database code, so pages and client forms can import them too. */
+
+import type { Role } from "../organizations/roles";
+
+/** Who may see Suppliers and Stock Items' purchasing settings. Bakers see none of purchasing. */
+export const PURCHASING_READ_ROLES = ["org_admin", "production"] as const satisfies Role[];
+
+export function canSeePurchasing(role: Role): boolean {
+  return (PURCHASING_READ_ROLES as readonly Role[]).includes(role);
+}
 
 /** ISO weekdays: 1 = Monday … 7 = Sunday. */
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
