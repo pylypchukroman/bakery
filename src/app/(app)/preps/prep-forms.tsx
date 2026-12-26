@@ -1,19 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
 import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
 import { Field } from "@/components/field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Prep } from "@/server/recipes";
 import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType, type RecipeComponent } from "@/server/recipes/values";
 import { STOCK_UNITS } from "@/server/stock/values";
-import { createPrepWithRecipeAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
+import { createPrepWithRecipeAction, deletePrepAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
 
 /** New Prep: a pop-up taking the Prep's name, type and yield with its whole Recipe, saved together. */
 export function NewPrepDialog({ components }: { components: RecipeComponent[] }) {
@@ -54,7 +62,8 @@ export function PrepRow({ prep }: { prep: Prep }) {
   const [editError, edit, editing] = useActionState(editPrepAction, null);
   const [yieldError, setYield, settingYield] = useActionState(setPrepYieldAction, null);
   const [toggleError, toggle, toggling] = useActionState(setPrepActiveAction, null);
-  const error = editError ?? yieldError ?? toggleError;
+  const [deleteError, remove, deleting] = useActionState(deletePrepAction, null);
+  const error = editError ?? yieldError ?? toggleError ?? deleteError;
   return (
     <TableRow>
       <TableCell>
@@ -103,9 +112,43 @@ export function PrepRow({ prep }: { prep: Prep }) {
               {prep.active ? "Deactivate" : "Reactivate"}
             </Button>
           </form>
+          <DeletePrepButton
+            name={prep.name}
+            disabled={deleting}
+            onConfirm={() => {
+              const form = new FormData();
+              form.set("id", prep.id);
+              startTransition(() => remove(form));
+            }}
+          />
         </div>
       </TableCell>
     </TableRow>
+  );
+}
+
+/** Delete, after a confirmation that says it can't be undone. */
+function DeletePrepButton({ name, disabled, onConfirm }: { name: string; disabled: boolean; onConfirm: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirming(true)}>
+        Delete
+      </Button>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The Prep and its Recipe are removed for good. This can&apos;t be undone. A Prep used in another Recipe
+            can&apos;t be deleted.
+          </AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction onClick={onConfirm}>Delete</AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 

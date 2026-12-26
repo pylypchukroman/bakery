@@ -23,16 +23,21 @@ export async function whereUsed(ctx: RequestContext, component: ComponentRef): P
 }
 
 /**
- * The deactivation guard: takes the Recipe-graph lock, then refuses while any Recipe
- * uses the component, naming the Preps and Products that do. Call it in the same
- * transaction as the deactivation, so no Recipe save can add the component in between.
+ * The deactivation and deletion guard: takes the Recipe-graph lock, then refuses while any
+ * Recipe uses the component, naming the Preps and Products that do. Call it in the same
+ * transaction as the change, so no Recipe save can add the component in between.
  */
-export async function assertNotInRecipes(tx: Tx, ctx: RequestContext, component: ComponentRef & { name: string }) {
+export async function assertNotInRecipes(
+  tx: Tx,
+  ctx: RequestContext,
+  component: ComponentRef & { name: string },
+  change: "deactivating" | "deleting" = "deactivating",
+) {
   await lockRecipeGraph(tx, ctx);
   const users = await usersOf(tx, ctx, component);
   if (users.preps.length + users.products.length > 0) {
     throw new ValidationError(
-      `${component.name} is used in the Recipes of ${namesOfUsers(users)}. Remove it from them before deactivating it.`,
+      `${component.name} is used in the Recipes of ${namesOfUsers(users)}. Remove it from them before ${change} it.`,
     );
   }
 }
