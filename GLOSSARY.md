@@ -33,7 +33,7 @@ The date on which Products leave the bakery for a Customer.
 _Avoid_: Order date, due date
 
 **Order Cutoff**:
-The moment after which the Orders for a Delivery Date are final.
+The moment after which the Orders for a Delivery Date are final: a number of days before it at a time of day, in the Organization's timezone (by default 1 day before, 14:00).
 _Avoid_: Deadline, lock time
 
 **Forecast**:
@@ -49,7 +49,7 @@ A date whose Orders are left out of the history Forecasts learn from, such as a 
 _Avoid_: Holiday, outlier
 
 **Demand**:
-The quantity of a Product the bakery plans to deliver on a Delivery Date: the larger of Orders and Forecast before the Order Cutoff, and Orders alone after it.
+The quantity of a Product the bakery plans to deliver on a Delivery Date: the larger of Orders and Forecast before the Order Cutoff, and Orders alone after it. Until the Production Plan exists, stock usage is Demand × Recipe (see ADR-0005).
 _Avoid_: Requirement, need
 
 ## Production
@@ -97,11 +97,11 @@ A business the bakery buys Stock Items from.
 _Avoid_: Vendor, wholesaler
 
 **Stock on Hand**:
-The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by usage and deliveries since. Until the Production Plan exists, usage is Orders × Recipe on each Delivery Date (see ADR-0004); afterwards it is the Production Plan × Recipe.
+The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by usage and deliveries since. Until the Production Plan exists, usage is Demand × Recipe on each Delivery Date, which for days already delivered is their Orders (see ADR-0004 and ADR-0005); afterwards it is the Production Plan × Recipe.
 _Avoid_: Inventory, balance
 
 **Projected Stock on Hand**:
-The Stock on Hand a Stock Item is expected to have at the end of the horizon (7 days ahead), once the Orders already entered for those days are taken off.
+The Stock on Hand a Stock Item is expected to have at the end of the horizon (7 days ahead), once the Demand × Recipe of each day until then is taken off (see ADR-0005).
 _Avoid_: Forecast stock, future balance
 
 **Stock Count**:
