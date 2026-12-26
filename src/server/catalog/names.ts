@@ -15,8 +15,17 @@ export function nameKey(name: string): string {
 
 /** True for a Postgres unique-constraint violation (e.g. two concurrent creates with the same name). */
 export function isUniqueViolation(error: unknown): boolean {
+  return hasPostgresCode(error, "23505");
+}
+
+/** True when the database refused a write because another row still points at this one. */
+export function isForeignKeyViolation(error: unknown): boolean {
+  return hasPostgresCode(error, "23503");
+}
+
+function hasPostgresCode(error: unknown, code: string): boolean {
   for (let e = error; e instanceof Error || (e && typeof e === "object"); e = (e as { cause?: unknown }).cause) {
-    if ((e as { code?: unknown }).code === "23505") return true;
+    if ((e as { code?: unknown }).code === code) return true;
   }
   return false;
 }

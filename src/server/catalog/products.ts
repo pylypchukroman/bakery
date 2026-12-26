@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb, type Queryable } from "../db/client";
 import { NotFoundError, ValidationError } from "../errors";
-import { product } from "../db/schema";
+import { orderLine, product } from "../db/schema";
 import { requireRole, type RequestContext } from "../request-context";
 import { aliasClash, claimNameFromAliases } from "./aliases";
-import { cleanName, isUniqueViolation, nameKey } from "./names";
+import { cleanName, isForeignKeyViolation, isUniqueViolation, nameKey } from "./names";
 
 export type Product = { id: string; name: string; active: boolean };
 
@@ -112,6 +112,29 @@ export async function renameProduct(ctx: RequestContext, id: string, newName: st
 export async function deactivateProduct(ctx: RequestContext, id: string): Promise<Product> {
   requireRole(ctx, "org_admin");
   return update(ctx, id, { active: false });
+}
+
+/**
+ * Deletes the Product, its Recipe and its aliases for good. Refused while any Order has it:
+ * past Orders and the stock they used stay as they were. Deactivate it instead.
+ */
+export async function deleteProduct(ctx: RequestContext, id: string): Promise<void> {
+  requireRole(ctx, "org_admin");
+  const { name } = await getProduct(ctx, id);
+  const onOrders = new ValidationError(`${name} is on Orders, so it can't be deleted. Deactivate it instead.`);
+  const [used] = await getDb()
+    .select({ id: orderLine.id })
+    .from(orderLine)
+    .where(and(eq(orderLine.organizationId, ctx.organizationId), eq(orderLine.productId, id)))
+    .limit(1);
+  if (used) throw onOrders;
+  try {
+    await getDb().delete(product).where(ownProduct(ctx, id));
+  } catch (error) {
+    // An Order saved between the check and the delete: the database keeps the Product.
+    if (isForeignKeyViolation(error)) throw onOrders;
+    throw error;
+  }
 }
 
 export async function reactivateProduct(ctx: RequestContext, id: string): Promise<Product> {

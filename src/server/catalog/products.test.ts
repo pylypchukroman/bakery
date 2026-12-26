@@ -5,11 +5,16 @@ import type { RequestContext } from "../request-context";
 import {
   createProduct,
   deactivateProduct,
+  deleteProduct,
   getProduct,
   listProducts,
   reactivateProduct,
   renameProduct,
 } from ".";
+import { createCustomer } from ".";
+import { deleteOrder, saveOrder } from "../orders";
+import { createStockItem } from "../stock";
+import { getProductRecipe, saveProductRecipe } from "../recipes";
 
 async function twoOrganizations() {
   const a = await createOrganizationWithAdmin({
@@ -151,5 +156,46 @@ describe("catalog: Product tenant isolation", () => {
     const { ctxA } = await twoOrganizations();
     await expect(getProduct(ctxA, "no-such-id")).rejects.toThrow(NotFoundError);
     await expect(renameProduct(ctxA, "no-such-id", "X")).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("catalog: deleting a Product", () => {
+  it("deletes a Product no Order has, with its Recipe, for good", async () => {
+    const { ctxA } = await twoOrganizations();
+    const bags = await createStockItem(ctxA, { name: "Bags", kind: "packaging", unit: "each" });
+    const scone = await createProduct(ctxA, { name: "Scone" });
+    await createProduct(ctxA, { name: "Croissant" });
+    await saveProductRecipe(ctxA, scone.id, { lines: [{ componentKind: "stock_item", componentId: bags.id, quantity: "1" }] });
+
+    await deleteProduct(ctxA, scone.id);
+
+    expect((await listProducts(ctxA)).map((p) => p.name)).toEqual(["Croissant"]);
+    await expect(getProduct(ctxA, scone.id)).rejects.toThrow(NotFoundError);
+    await expect(getProductRecipe(ctxA, scone.id)).rejects.toThrow(NotFoundError);
+  });
+
+  it("refuses while any Order has the Product, and allows it once no Order does", async () => {
+    const { ctxA } = await twoOrganizations();
+    const scone = await createProduct(ctxA, { name: "Scone" });
+    const cafe = await createCustomer(ctxA, { name: "Cafe" });
+    const order = await saveOrder(ctxA, { customerId: cafe.id, deliveryDate: "2026-12-20", source: "phone", lines: [{ productId: scone.id, quantity: 6 }] });
+
+    await expect(deleteProduct(ctxA, scone.id)).rejects.toThrow(
+      new ValidationError("Scone is on Orders, so it can't be deleted. Deactivate it instead."),
+    );
+    expect(await getProduct(ctxA, scone.id)).toMatchObject({ name: "Scone" });
+
+    await deleteOrder(ctxA, order.id);
+    await deleteProduct(ctxA, scone.id);
+    await expect(getProduct(ctxA, scone.id)).rejects.toThrow(NotFoundError);
+  });
+
+  it("only an org_admin can delete, and another Organization's Product reads as not found", async () => {
+    const { ctxA, ctxB } = await twoOrganizations();
+    const scone = await createProduct(ctxA, { name: "Scone" });
+
+    await expect(deleteProduct({ ...ctxA, role: "production" }, scone.id)).rejects.toThrow(ForbiddenError);
+    await expect(deleteProduct(ctxB, scone.id)).rejects.toThrow(NotFoundError);
+    expect(await getProduct(ctxA, scone.id)).toMatchObject({ name: "Scone" });
   });
 });

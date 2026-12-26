@@ -1,6 +1,7 @@
 export {
   createProduct,
   deactivateProduct,
+  deleteProduct,
   getProduct,
   listProducts,
   reactivateProduct,

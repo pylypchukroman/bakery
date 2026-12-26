@@ -1,20 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
 import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
+import { DeleteButton } from "@/components/delete-button";
 import { Field } from "@/components/field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
@@ -112,43 +105,16 @@ export function PrepRow({ prep }: { prep: Prep }) {
               {prep.active ? "Deactivate" : "Reactivate"}
             </Button>
           </form>
-          <DeletePrepButton
+          <DeleteButton
+            id={prep.id}
             name={prep.name}
-            disabled={deleting}
-            onConfirm={() => {
-              const form = new FormData();
-              form.set("id", prep.id);
-              startTransition(() => remove(form));
-            }}
+            explanation="The Prep and its Recipe are removed for good. A Prep used in another Recipe can't be deleted."
+            action={remove}
+            pending={deleting}
           />
         </div>
       </TableCell>
     </TableRow>
-  );
-}
-
-/** Delete, after a confirmation that says it can't be undone. */
-function DeletePrepButton({ name, disabled, onConfirm }: { name: string; disabled: boolean; onConfirm: () => void }) {
-  const [confirming, setConfirming] = useState(false);
-  return (
-    <>
-      <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirming(true)}>
-        Delete
-      </Button>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The Prep and its Recipe are removed for good. This can&apos;t be undone. A Prep used in another Recipe
-            can&apos;t be deleted.
-          </AlertDialogDescription>
-          <div className="flex justify-end gap-2">
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction onClick={onConfirm}>Delete</AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
   );
 }
 
