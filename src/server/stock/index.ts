@@ -21,7 +21,7 @@ export {
   type StockCountLine,
   type StockCountSummary,
 } from "./stock-counts";
-export { listStockOnHand, type StockOnHand, type StockOnHandRow } from "./stock-on-hand";
+export { listStockOnHand, type Remaining, type StockItemOnHand, type StockOnHand } from "./stock-on-hand";
 export {
   STOCK_ITEM_KIND_LABELS,
   STOCK_ITEM_KINDS,

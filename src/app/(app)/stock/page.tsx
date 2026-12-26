@@ -3,12 +3,12 @@ import { ActiveBadge } from "@/components/active-badge";
 import { StatusText } from "@/components/status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePageContext } from "@/server/page-context";
-import { canRecordStockCounts, listStockOnHand, STOCK_ITEM_KIND_LABELS, type StockOnHandRow } from "@/server/stock";
+import { canRecordStockCounts, listStockOnHand, STOCK_ITEM_KIND_LABELS, type Remaining as RemainingQuantity, type StockItemOnHand } from "@/server/stock";
 import { CreateStockItemForm, StockItemRow } from "./stock-forms";
 
 export default async function StockPage() {
   const ctx = await requirePageContext();
-  const { items, productsWithoutRecipe, doughsWithoutLines } = await listStockOnHand(ctx);
+  const { items, horizonEnd, productsWithoutRecipe, doughsWithoutLines } = await listStockOnHand(ctx);
   const canEdit = ctx.role === "org_admin";
   const canCount = canRecordStockCounts(ctx.role);
 
@@ -16,7 +16,7 @@ export default async function StockPage() {
     <>
       <h1>Stock</h1>
       <p className="text-muted-foreground">
-        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes.
+        On hand today is the last Stock Count minus what Orders delivered since then use, through their Recipes. Projected also takes off the Orders already entered up to {horizonEnd}.
       </p>
       {canCount && (
         <p>
@@ -37,6 +37,7 @@ export default async function StockPage() {
               <TableHead>Last count</TableHead>
               <TableHead>Used since</TableHead>
               <TableHead>On hand today</TableHead>
+              <TableHead>Projected to {horizonEnd}</TableHead>
               <TableHead>Status</TableHead>
               {canEdit && (
                 <TableHead>
@@ -72,14 +73,15 @@ export default async function StockPage() {
   );
 }
 
-/** Last count, used since and on hand today; "Not counted" for a Stock Item no Stock Count includes. */
-function CountCells({ row }: { row: StockOnHandRow }) {
+/** Last count, used since, on hand today and projected; "Not counted" for a Stock Item no Stock Count includes. */
+function CountCells({ row }: { row: StockItemOnHand }) {
   if (!row.lastCount) {
     return (
       <>
         <TableCell>
           <span className="text-muted-foreground">Not counted</span>
         </TableCell>
+        <TableCell />
         <TableCell />
         <TableCell />
       </>
@@ -93,11 +95,20 @@ function CountCells({ row }: { row: StockOnHandRow }) {
       <TableCell>
         {row.usedSince} {row.unit}
       </TableCell>
-      <TableCell className={row.negative ? "font-medium text-destructive" : "font-medium"}>
-        {row.onHand} {row.unit}
-        {row.negative && " short"}
-      </TableCell>
+      <Remaining left={row.onHand} unit={row.unit} />
+      <Remaining left={row.projected} unit={row.unit} />
     </>
+  );
+}
+
+/** A quantity left; a shortage is red and says "short", never colour alone. */
+function Remaining({ left, unit }: { left: RemainingQuantity | null; unit: string }) {
+  if (!left) return <TableCell />;
+  return (
+    <TableCell className={left.short ? "font-medium text-destructive" : "font-medium"}>
+      {left.value} {unit}
+      {left.short && " short"}
+    </TableCell>
   );
 }
 

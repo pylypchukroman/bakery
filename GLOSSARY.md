@@ -96,6 +96,10 @@ _Avoid_: Vendor, wholesaler
 The quantity of a Stock Item the bakery believes it holds, from the last Stock Count adjusted by usage and deliveries since. Until the Production Plan exists, usage is Orders × Recipe on each Delivery Date (see ADR-0004); afterwards it is the Production Plan × Recipe.
 _Avoid_: Inventory, balance
 
+**Projected Stock on Hand**:
+The Stock on Hand a Stock Item is expected to have at the end of the horizon (7 days ahead), once the Orders already entered for those days are taken off.
+_Avoid_: Forecast stock, future balance
+
 **Stock Count**:
 A physical count of Stock Items on the shelves, which resets Stock on Hand.
 _Avoid_: Stocktake, audit

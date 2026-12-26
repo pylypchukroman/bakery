@@ -1,5 +1,5 @@
 import type { OrderedTotal } from "@/server/orders";
-import { addDays } from "./dates";
+import { addDays } from "@/server/dates";
 
 /**
  * The rules behind the Orders inbox (/orders): which Order is selected, how
