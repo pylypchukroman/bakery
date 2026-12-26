@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm";
+import { checkNewProduct, insertProduct, type Product } from "../catalog/products";
 import { getDb } from "../db/client";
 import { product } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
 import { READ_ROLES } from "./access";
+import { createWithLines } from "./create-with-lines";
 import { lockRecipeGraph } from "./graph-lock";
 import { checkLines, readLines, replaceLines } from "./recipe-lines";
 import type { RecipeLine, RecipeLineInput } from "./values";
@@ -43,6 +45,27 @@ export async function saveProductRecipe(
     await replaceLines(tx, ctx, { productId }, lines);
   });
   return getProductRecipe(ctx, productId);
+}
+
+/**
+ * Creates a Product and its Recipe for one unit together, in one transaction under the
+ * Recipe-graph lock. Anything wrong creates nothing, and the ValidationError lists every
+ * problem: the name first, then the lines. At least one line is required.
+ */
+export async function createProductWithRecipe(
+  ctx: RequestContext,
+  input: { name: string; lines: RecipeLineInput[] },
+): Promise<Product> {
+  requireRole(ctx, "org_admin");
+  return createWithLines(ctx, input.lines, {
+    owner: (productId) => ({ productId }),
+    noLines: "A new Product needs at least one Recipe line.",
+    check: async (tx) => {
+      const { name, problems } = await checkNewProduct(tx, ctx, input);
+      return { values: name, problems };
+    },
+    insert: (tx, id, name) => insertProduct(tx, ctx, { id, name }),
+  });
 }
 
 function ownProduct(ctx: RequestContext, id: string) {

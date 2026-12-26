@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createProduct, deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
-import { domainErrorMessage, parseForm } from "@/server/actions";
+import { deactivateProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
+import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
-import { saveProductRecipe } from "@/server/recipes";
+import { createProductWithRecipe, saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import { type RecipeResult, saveRecipeForm } from "../recipe-save";
+import { createWithRecipeForm, type RecipeResult, saveRecipeForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -30,8 +30,9 @@ const renamed = z.object({ id: z.string(), name: z.string() });
 const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
 const alias = z.object({ aliasId: z.string() });
 
-export async function createProductAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => createProduct(ctx, parseForm(named, form)));
+/** Creates a Product with its Recipe for one unit, from the New Product pop-up. */
+export async function createProductWithRecipeAction(form: FormData): Promise<CreateResult> {
+  return createWithRecipeForm(form, "/products", (ctx, lines) => createProductWithRecipe(ctx, { ...parseForm(named, form), lines }));
 }
 
 export async function renameProductAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {

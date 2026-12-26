@@ -1,53 +1,60 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
+import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
+import { Field } from "@/components/field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Prep } from "@/server/recipes";
-import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType } from "@/server/recipes/values";
+import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType, type RecipeComponent } from "@/server/recipes/values";
 import { STOCK_UNITS } from "@/server/stock/values";
-import { createPrepAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
+import { createPrepWithRecipeAction, deletePrepAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
 
-export function CreatePrepForm() {
-  const [error, action, pending] = useActionState(createPrepAction, null);
+/** New Prep: a pop-up taking the Prep's name, type and yield with its whole Recipe, saved together. */
+export function NewPrepDialog({ components }: { components: RecipeComponent[] }) {
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2">
-      <Label>
-        New Prep <Input name="name" required className="w-56" />
-      </Label>
-      <Label>
-        Type <TypeSelect defaultValue="dough" />
-      </Label>
-      <Label>
-        Batch yields
-        <Input name="yieldQuantity" required inputMode="decimal" className="w-28" />
-      </Label>
-      <Label>
-        Yield unit
-        <NativeSelect name="yieldUnit" defaultValue="kg">
-          {STOCK_UNITS.map((unit) => (
-            <NativeSelectOption key={unit} value={unit}>
-              {unit}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Label>
-      <Button type="submit" disabled={pending}>
-        Add
-      </Button>
-      {error && (
-        <StatusText tone="error" role="alert" inline>
-          {error}
-        </StatusText>
-      )}
-      <p className="basis-full text-muted-foreground">The yield unit can&apos;t be changed once the Prep exists.</p>
-    </form>
+    <CreateWithRecipeDialog
+      label="New Prep"
+      title="New Prep"
+      description="One batch as it's mixed, and what it yields. The yield unit can't be changed once the Prep exists."
+      recipeHeading="Recipe"
+      components={components}
+      action={createPrepWithRecipeAction}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Name">
+          <Input name="name" required className="w-56" />
+        </Field>
+        <Field label="Type">
+          <TypeSelect defaultValue="dough" />
+        </Field>
+        <Field label="Batch yields">
+          <Input name="yieldQuantity" required inputMode="decimal" className="w-28 tabular-nums" />
+        </Field>
+        <Field label="Yield unit">
+          <NativeSelect name="yieldUnit" defaultValue="kg">
+            {STOCK_UNITS.map((unit) => (
+              <NativeSelectOption key={unit} value={unit}>
+                {unit}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+      </div>
+    </CreateWithRecipeDialog>
   );
 }
 
@@ -55,7 +62,8 @@ export function PrepRow({ prep }: { prep: Prep }) {
   const [editError, edit, editing] = useActionState(editPrepAction, null);
   const [yieldError, setYield, settingYield] = useActionState(setPrepYieldAction, null);
   const [toggleError, toggle, toggling] = useActionState(setPrepActiveAction, null);
-  const error = editError ?? yieldError ?? toggleError;
+  const [deleteError, remove, deleting] = useActionState(deletePrepAction, null);
+  const error = editError ?? yieldError ?? toggleError ?? deleteError;
   return (
     <TableRow>
       <TableCell>
@@ -104,9 +112,43 @@ export function PrepRow({ prep }: { prep: Prep }) {
               {prep.active ? "Deactivate" : "Reactivate"}
             </Button>
           </form>
+          <DeletePrepButton
+            name={prep.name}
+            disabled={deleting}
+            onConfirm={() => {
+              const form = new FormData();
+              form.set("id", prep.id);
+              startTransition(() => remove(form));
+            }}
+          />
         </div>
       </TableCell>
     </TableRow>
+  );
+}
+
+/** Delete, after a confirmation that says it can't be undone. */
+function DeletePrepButton({ name, disabled, onConfirm }: { name: string; disabled: boolean; onConfirm: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirming(true)}>
+        Delete
+      </Button>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The Prep and its Recipe are removed for good. This can&apos;t be undone. A Prep used in another Recipe
+            can&apos;t be deleted.
+          </AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction onClick={onConfirm}>Delete</AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
