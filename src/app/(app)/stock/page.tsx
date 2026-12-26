@@ -8,7 +8,7 @@ import { CreateStockItemForm, StockItemRow } from "./stock-forms";
 
 export default async function StockPage() {
   const ctx = await requirePageContext();
-  const { items, horizonEnd, productsWithoutRecipe, doughsWithoutLines } = await listStockOnHand(ctx);
+  const { items, horizonEnd, productsWithoutRecipe, prepsWithoutLines } = await listStockOnHand(ctx);
   const canEdit = ctx.role === "org_admin";
   const canCount = canRecordStockCounts(ctx.role);
 
@@ -23,7 +23,7 @@ export default async function StockPage() {
           <Link href="/stock/count">Stock Counts</Link>: record what&apos;s on the shelves.
         </p>
       )}
-      {canCount && <MissingRecipes products={productsWithoutRecipe} doughs={doughsWithoutLines} />}
+      {canCount && <MissingRecipes products={productsWithoutRecipe} preps={prepsWithoutLines} />}
       {canEdit && <CreateStockItemForm />}
       {items.length === 0 ? (
         <p className="text-muted-foreground">No Stock Items yet.</p>
@@ -112,12 +112,12 @@ function Remaining({ left, unit }: { left: RemainingQuantity | null; unit: strin
   );
 }
 
-/** Products and Doughs with no Recipe lines use up no stock, so On hand reads high. */
-function MissingRecipes({ products, doughs }: { products: number; doughs: string[] }) {
-  if (products === 0 && doughs.length === 0) return null;
+/** Products and Preps with no Recipe lines use up no stock, so On hand reads high. */
+function MissingRecipes({ products, preps }: { products: number; preps: string[] }) {
+  if (products === 0 && preps.length === 0) return null;
   const parts = [
     products > 0 && `${products} active ${products === 1 ? "Product has" : "Products have"} no Recipe`,
-    doughs.length > 0 && `${doughs.length === 1 ? "this Dough has" : "these Doughs have"} no Recipe lines: ${doughs.join(", ")}`,
+    preps.length > 0 && `${preps.length === 1 ? "this Prep has" : "these Preps have"} no Recipe lines: ${preps.join(", ")}`,
   ].filter(Boolean);
   return (
     <StatusText tone="warning" role="status">

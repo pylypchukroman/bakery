@@ -3,7 +3,7 @@ import { createCustomer, createProduct } from "../catalog";
 import { addDays, todayIn } from "../dates";
 import { createOrganizationWithAdmin } from "../organizations";
 import { deleteOrder, saveOrder } from "../orders";
-import { createDough, saveDoughRecipe, saveProductRecipe } from "../recipes";
+import { createPrep, createPrepWithRecipe, createProductWithRecipe, savePrepRecipe, saveProductRecipe } from "../recipes";
 import type { RequestContext } from "../request-context";
 import { createStockItem, listStockOnHand, saveStockCount } from ".";
 
@@ -25,7 +25,7 @@ async function bakery(slug = "bakery-a"): Promise<RequestContext> {
 }
 
 const stock = (id: string, quantity: string) => ({ componentKind: "stock_item", componentId: id, quantity });
-const doughLine = (id: string, grams: string) => ({ componentKind: "dough", componentId: id, quantity: grams });
+const prepLine = (id: string, grams: string) => ({ componentKind: "prep", componentId: id, quantity: grams });
 
 /**
  * Croissant dough makes 2.4 kg from flour 1000 g and butter 600 g.
@@ -35,12 +35,12 @@ async function croissants(admin: RequestContext) {
   const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
   const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
   const bags = await createStockItem(admin, { name: "Bags", kind: "packaging", unit: "each" });
-  const dough = await createDough(admin, { name: "Croissant dough", yieldKg: "2.4" });
-  await saveDoughRecipe(admin, dough.id, { yieldKg: "2.4", lines: [stock(flour.id, "1000"), stock(butter.id, "600")] });
+  const prep = await createPrep(admin, { name: "Croissant dough", type: "dough", yieldQuantity: "2.4", yieldUnit: "kg" });
+  await savePrepRecipe(admin, prep.id, { yieldQuantity: "2.4", lines: [stock(flour.id, "1000"), stock(butter.id, "600")] });
   const croissant = await createProduct(admin, { name: "Croissant" });
-  await saveProductRecipe(admin, croissant.id, { lines: [doughLine(dough.id, "80"), stock(bags.id, "1")] });
+  await saveProductRecipe(admin, croissant.id, { lines: [prepLine(prep.id, "80"), stock(bags.id, "1")] });
   const cafe = await createCustomer(admin, { name: "Cafe" });
-  return { flour, butter, bags, dough, croissant, cafe };
+  return { flour, butter, bags, prep, croissant, cafe };
 }
 
 async function order(admin: RequestContext, customerId: string, deliveryDate: string, productId: string, quantity: number) {
@@ -53,7 +53,7 @@ async function onHand(ctx: RequestContext) {
 }
 
 describe("stock: Stock on Hand today", () => {
-  it("charges Orders delivered after the count's date and up to today, through Product and Dough Recipes", async () => {
+  it("charges Orders delivered after the count's date and up to today, through Product and Prep Recipes", async () => {
     const admin = await bakery();
     const { flour, butter, bags, croissant, cafe } = await croissants(admin);
     await saveStockCount(admin, {
@@ -74,6 +74,36 @@ describe("stock: Stock on Hand today", () => {
       ["Bags", "500", "90", "410"],
       ["Butter", "10", "1.8", "8.2"],
       ["Flour", "25", "3", "22"],
+    ]);
+  });
+
+  it("charges a Product created with its Recipe in one go, through that Recipe", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const bags = await createStockItem(admin, { name: "Bags", kind: "packaging", unit: "each" });
+    // Baguette dough makes 1.6 kg from 1000 g flour. One baguette uses 400 g of dough and 1 bag.
+    const dough = await createPrepWithRecipe(admin, {
+      name: "Baguette dough",
+      type: "dough",
+      yieldQuantity: "1.6",
+      yieldUnit: "kg",
+      lines: [stock(flour.id, "1000")],
+    });
+    const baguette = await createProductWithRecipe(admin, { name: "Baguette", lines: [prepLine(dough.id, "400"), stock(bags.id, "1")] });
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    await saveStockCount(admin, {
+      date: day(-1),
+      lines: [
+        { stockItemId: flour.id, quantity: "20" },
+        { stockItemId: bags.id, quantity: "100" },
+      ],
+    });
+    await order(admin, cafe.id, day(0), baguette.id, 40);
+
+    // 40 baguettes → 16 kg of dough → flour 16 × 1000/1600 = 10 kg; 40 bags.
+    expect(await onHand(admin)).toEqual([
+      ["Bags", "100", "40", "60"],
+      ["Flour", "20", "10", "10"],
     ]);
   });
 
@@ -129,20 +159,20 @@ describe("stock: Stock on Hand today", () => {
     expect((await listStockOnHand(admin)).items[0]).toMatchObject({ usedSince: "0.001", onHand: { value: "9.999", short: false } });
   });
 
-  it("expands nested Doughs, scaling each by its own yield", async () => {
+  it("expands nested Preps, scaling each by its own yield", async () => {
     const admin = await bakery();
     const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
     const salt = await createStockItem(admin, { name: "Salt", kind: "ingredient", unit: "kg" });
     // Levain makes 2 kg from 1000 g flour. Sourdough makes 10 kg from 2000 g levain, 6000 g flour, 200 g salt.
-    const levain = await createDough(admin, { name: "Levain", yieldKg: "2" });
-    await saveDoughRecipe(admin, levain.id, { yieldKg: "2", lines: [stock(flour.id, "1000")] });
-    const sourdough = await createDough(admin, { name: "Sourdough", yieldKg: "10" });
-    await saveDoughRecipe(admin, sourdough.id, {
-      yieldKg: "10",
-      lines: [doughLine(levain.id, "2000"), stock(flour.id, "6000"), stock(salt.id, "200")],
+    const levain = await createPrep(admin, { name: "Levain", type: "dough", yieldQuantity: "2", yieldUnit: "kg" });
+    await savePrepRecipe(admin, levain.id, { yieldQuantity: "2", lines: [stock(flour.id, "1000")] });
+    const sourdough = await createPrep(admin, { name: "Sourdough", type: "dough", yieldQuantity: "10", yieldUnit: "kg" });
+    await savePrepRecipe(admin, sourdough.id, {
+      yieldQuantity: "10",
+      lines: [prepLine(levain.id, "2000"), stock(flour.id, "6000"), stock(salt.id, "200")],
     });
     const loaf = await createProduct(admin, { name: "Sourdough loaf" });
-    await saveProductRecipe(admin, loaf.id, { lines: [doughLine(sourdough.id, "1000")] });
+    await saveProductRecipe(admin, loaf.id, { lines: [prepLine(sourdough.id, "1000")] });
     const cafe = await createCustomer(admin, { name: "Cafe" });
     await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: flour.id, quantity: "50" }, { stockItemId: salt.id, quantity: "5" }] });
     await order(admin, cafe.id, day(0), loaf.id, 10);
@@ -154,27 +184,27 @@ describe("stock: Stock on Hand today", () => {
     ]);
   });
 
-  it("counts active Products without a Recipe and names active Doughs without lines; their Orders use nothing", async () => {
+  it("counts active Products without a Recipe and names active Preps without lines; their Orders use nothing", async () => {
     const admin = await bakery();
     const { butter, cafe } = await croissants(admin);
     const baguette = await createProduct(admin, { name: "Baguette" });
     await createProduct(admin, { name: "Brioche" });
-    await createDough(admin, { name: "Almond cream", yieldKg: "1" });
+    await createPrep(admin, { name: "Almond cream", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
     await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
     await order(admin, cafe.id, day(0), baguette.id, 50);
 
     const result = await listStockOnHand(admin);
     expect(result.productsWithoutRecipe).toBe(2);
-    expect(result.doughsWithoutLines).toEqual(["Almond cream"]);
+    expect(result.prepsWithoutLines).toEqual(["Almond cream"]);
     expect(result.items.find((i) => i.name === "Butter")).toMatchObject({ usedSince: "0", onHand: { value: "10", short: false } });
   });
 
-  it("a Product using a Dough with no lines still charges its other lines; that Dough is named", async () => {
+  it("a Product using a Prep with no lines still charges its other lines; that Prep is named", async () => {
     const admin = await bakery();
     const { butter, bags, cafe } = await croissants(admin);
-    const cream = await createDough(admin, { name: "Almond cream", yieldKg: "1" });
+    const cream = await createPrep(admin, { name: "Almond cream", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
     const tart = await createProduct(admin, { name: "Almond tart" });
-    await saveProductRecipe(admin, tart.id, { lines: [doughLine(cream.id, "50"), stock(bags.id, "1")] });
+    await saveProductRecipe(admin, tart.id, { lines: [prepLine(cream.id, "50"), stock(bags.id, "1")] });
     await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }, { stockItemId: bags.id, quantity: "100" }] });
     await order(admin, cafe.id, day(0), tart.id, 20);
 
@@ -184,12 +214,12 @@ describe("stock: Stock on Hand today", () => {
       ["Butter", "0", "10"],
       ["Flour", null, null],
     ]);
-    expect(result.doughsWithoutLines).toEqual(["Almond cream"]);
+    expect(result.prepsWithoutLines).toEqual(["Almond cream"]);
   });
 
   it("follows Order edits and deletes and Recipe changes on the next read; nothing is stored", async () => {
     const admin = await bakery();
-    const { butter, bags, dough, croissant, cafe } = await croissants(admin);
+    const { butter, bags, prep, croissant, cafe } = await croissants(admin);
     await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
     const placed = await order(admin, cafe.id, day(0), croissant.id, 100);
     const butterNow = async () => (await listStockOnHand(admin)).items.find((i) => i.name === "Butter")?.onHand?.value;
@@ -197,7 +227,7 @@ describe("stock: Stock on Hand today", () => {
     expect(await butterNow()).toBe("8");
     await order(admin, cafe.id, day(0), croissant.id, 40); // same Customer and date: replaces the lines
     expect(await butterNow()).toBe("9.2");
-    await saveProductRecipe(admin, croissant.id, { lines: [doughLine(dough.id, "120"), stock(bags.id, "1")] });
+    await saveProductRecipe(admin, croissant.id, { lines: [prepLine(prep.id, "120"), stock(bags.id, "1")] });
     expect(await butterNow()).toBe("8.8");
     await deleteOrder(admin, placed.id);
     expect(await butterNow()).toBe("10");
@@ -300,5 +330,41 @@ describe("stock: Projected Stock on Hand", () => {
 
     expect((await listStockOnHand(a)).items.find((i) => i.name === "Butter")).toMatchObject({ projected: { value: "10", short: false } });
     expect((await listStockOnHand(b)).items.find((i) => i.name === "Butter")).toMatchObject({ projected: { value: "6", short: false } });
+  });
+});
+
+describe("stock: Stock on Hand through litre and piece Preps", () => {
+  it("charges Stock Items through 50 ml of a 3 l sauce and 1 of a 24-piece batch of tart shells, today and projected", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
+    const cream = await createStockItem(admin, { name: "Cream", kind: "ingredient", unit: "l" });
+    const sauce = await createPrep(admin, { name: "Caramel sauce", type: "dough", yieldQuantity: "3", yieldUnit: "l" });
+    await savePrepRecipe(admin, sauce.id, { yieldQuantity: "3", lines: [stock(butter.id, "1500"), stock(cream.id, "1200")] });
+    const shells = await createPrep(admin, { name: "Tart shells", type: "dough", yieldQuantity: "24", yieldUnit: "each" });
+    await savePrepRecipe(admin, shells.id, { yieldQuantity: "24", lines: [stock(flour.id, "2400"), stock(butter.id, "1200")] });
+    const tart = await createProduct(admin, { name: "Caramel tart" });
+    await saveProductRecipe(admin, tart.id, { lines: [prepLine(sauce.id, "50"), prepLine(shells.id, "1")] });
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    await saveStockCount(admin, {
+      date: day(-2),
+      lines: [
+        { stockItemId: flour.id, quantity: "10" },
+        { stockItemId: butter.id, quantity: "5" },
+        { stockItemId: cream.id, quantity: "2" },
+      ],
+    });
+    await order(admin, cafe.id, day(-1), tart.id, 10);
+    await order(admin, cafe.id, day(3), tart.id, 30);
+
+    // One tart: sauce 0.05 l of 3 l → butter 1.5 × 0.05/3 = 0.025 kg, cream 1.2 × 0.05/3 = 0.02 l;
+    // shell 1 of 24 → flour 2.4/24 = 0.1 kg, butter 1.2/24 = 0.05 kg. Butter per tart 0.075 kg.
+    // 10 tarts by today, 40 by the horizon.
+    const items = (await listStockOnHand(admin)).items.map((i) => [i.name, i.usedSince, i.onHand?.value, i.projected?.value]);
+    expect(items).toEqual([
+      ["Butter", "0.75", "4.25", "2"],
+      ["Cream", "0.2", "1.8", "1.2"],
+      ["Flour", "1", "9", "6"],
+    ]);
   });
 });

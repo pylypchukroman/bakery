@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { addDays, todayIn } from "../dates";
 import { getDb } from "../db/client";
-import { dough, order, orderLine, product, recipeLine, stockCount, stockCountLine, stockItem } from "../db/schema";
+import { prep, order, orderLine, product, recipeLine, stockCount, stockCountLine, stockItem } from "../db/schema";
 import { getOrganization } from "../organizations";
 import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
@@ -11,8 +11,8 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 // Stock on Hand today, calculated on every read and never stored (ADR-0004): a Stock Item's
 // latest Stock Count (dated up to today) minus its usage since. Until the Production Plan exists,
 // usage is the Orders delivered after that count's date and up to today, multiplied through
-// Recipes: a Product Recipe is per unit; a Dough Recipe is a batch, so each of its lines counts
-// line ÷ yield per kg of Dough used.
+// Recipes: a Product Recipe is per unit; a Prep Recipe is a batch, so each of its lines counts
+// line ÷ yield per kg, l or piece of Prep used (lines are stored in the Prep's yield unit).
 //
 // The sums run in Postgres numeric. Dividing by a yield can give a repeating decimal, which
 // Postgres carries to at least 16 significant digits; "used since" is then rounded once to the
@@ -48,15 +48,15 @@ export type StockOnHand = {
   horizonEnd: string;
   /** Active Products with no Recipe lines: their Orders use up no stock. */
   productsWithoutRecipe: number;
-  /** Active Doughs with no Recipe lines, by name: Products using them charge nothing for them. */
-  doughsWithoutLines: string[];
+  /** Active Preps with no Recipe lines, by name: Products using them charge nothing for them. */
+  prepsWithoutLines: string[];
 };
 
 /**
- * Deepest Dough nesting followed. Saving a Recipe refuses cycles, so real Recipes never get near
+ * Deepest Prep nesting followed. Saving a Recipe refuses cycles, so real Recipes never get near
  * this; it only stops a runaway query on corrupted data, where deeper lines would go uncharged.
  */
-const MAX_DOUGH_DEPTH = 32;
+const MAX_PREP_DEPTH = 32;
 
 /** Days ahead the projection looks. A setting can come later. */
 const HORIZON_DAYS = 7;
@@ -74,18 +74,18 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
   )} end`;
 
   const rows = await db.execute<StockItemRow>(sql`
-    with recursive expand(product_id, dough_id, stock_item_id, factor, depth) as (
-      select ${recipeLine.productId}, ${recipeLine.componentDoughId}, ${recipeLine.componentStockItemId},
+    with recursive expand(product_id, prep_id, stock_item_id, factor, depth) as (
+      select ${recipeLine.productId}, ${recipeLine.componentPrepId}, ${recipeLine.componentStockItemId},
              ${recipeLine.quantity}::numeric, 0
       from ${recipeLine}
       where ${recipeLine.organizationId} = ${org} and ${recipeLine.productId} is not null
       union all
-      select e.product_id, ${recipeLine.componentDoughId}, ${recipeLine.componentStockItemId},
-             e.factor * ${recipeLine.quantity} / ${dough.yieldKg}, e.depth + 1
+      select e.product_id, ${recipeLine.componentPrepId}, ${recipeLine.componentStockItemId},
+             e.factor * ${recipeLine.quantity} / ${prep.yieldQuantity}, e.depth + 1
       from expand e
-      join ${dough} on ${dough.id} = e.dough_id and ${dough.organizationId} = ${org}
-      join ${recipeLine} on ${recipeLine.doughId} = e.dough_id and ${recipeLine.organizationId} = ${org}
-      where e.depth < ${MAX_DOUGH_DEPTH}
+      join ${prep} on ${prep.id} = e.prep_id and ${prep.organizationId} = ${org}
+      join ${recipeLine} on ${recipeLine.prepId} = e.prep_id and ${recipeLine.organizationId} = ${org}
+      where e.depth < ${MAX_PREP_DEPTH}
     ),
     per_unit as (
       select product_id, stock_item_id, sum(factor) as per_unit
@@ -126,23 +126,23 @@ export async function listStockOnHand(ctx: RequestContext): Promise<StockOnHand>
     order by ${stockItem.nameKey}
   `);
 
-  const [missing] = await db.execute<{ products: number; doughs: string[] | null }>(sql`
+  const [missing] = await db.execute<{ products: number; preps: string[] | null }>(sql`
     select
       (select count(*)::int from ${product}
         where ${product.organizationId} = ${org} and ${product.active}
           and not exists (select 1 from ${recipeLine}
                           where ${recipeLine.productId} = ${product.id} and ${recipeLine.organizationId} = ${org})) as products,
-      (select array_agg(${dough.name} order by ${dough.nameKey}) from ${dough}
-        where ${dough.organizationId} = ${org} and ${dough.active}
+      (select array_agg(${prep.name} order by ${prep.nameKey}) from ${prep}
+        where ${prep.organizationId} = ${org} and ${prep.active}
           and not exists (select 1 from ${recipeLine}
-                          where ${recipeLine.doughId} = ${dough.id} and ${recipeLine.organizationId} = ${org})) as doughs
+                          where ${recipeLine.prepId} = ${prep.id} and ${recipeLine.organizationId} = ${org})) as preps
   `);
 
   return {
     items: rows.map((row) => toRow(row)),
     horizonEnd,
     productsWithoutRecipe: missing?.products ?? 0,
-    doughsWithoutLines: missing?.doughs ?? [],
+    prepsWithoutLines: missing?.preps ?? [],
   };
 }
 

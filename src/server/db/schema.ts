@@ -14,6 +14,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { PREP_TYPES } from "../recipes/values";
 import { STOCK_ITEM_KINDS, STOCK_UNITS } from "../stock/values";
 
 // Auth tables in the shape Better Auth (core + organization plugin) expects.
@@ -177,14 +178,18 @@ export const stockItem = pgTable(
   (t) => [uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey)],
 );
 
+/** Recipes: what a Prep is, as a label only. Existing Preps were all doughs. */
+export const prepType = pgEnum("prep_type", PREP_TYPES);
+
 /**
- * Recipes: any intermediate the bakery mixes (croissant dough, levain, almond cream).
- * `yieldKg` is what one batch of its Recipe weighs, an exact decimal in kg.
+ * Recipes: anything the bakery makes and then uses in other Recipes (croissant dough,
+ * levain, almond cream, caramel sauce). `yieldQuantity` is what one batch of its Recipe
+ * yields, an exact decimal in `yieldUnit` (fixed once the Prep exists).
  * `nameKey` is the name normalised by `nameKey()` in src/server/catalog/names.ts;
- * uniqueness is among Doughs only, so a Dough may share a Product's name.
+ * uniqueness is among Preps only, so a Prep may share a Product's name.
  */
-export const dough = pgTable(
-  "dough",
+export const prep = pgTable(
+  "prep",
   {
     id: text("id").primaryKey(),
     organizationId: text("organization_id")
@@ -192,21 +197,23 @@ export const dough = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     nameKey: text("name_key").notNull(),
-    yieldKg: numeric("yield_kg", { precision: 12, scale: 3 }).notNull(),
+    type: prepType("type").notNull().default("dough"),
+    yieldQuantity: numeric("yield_quantity", { precision: 12, scale: 3 }).notNull(),
+    yieldUnit: stockUnit("yield_unit").notNull().default("kg"),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("dough_organization_name_key_uq").on(t.organizationId, t.nameKey),
-    check("dough_yield_positive", sql`${t.yieldKg} > 0`),
+    uniqueIndex("prep_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    check("prep_yield_positive", sql`${t.yieldQuantity} > 0`),
   ],
 );
 
 /**
  * Recipes: one line of a Recipe. The owner is exactly one of a Product (per one unit)
- * or a Dough (per batch); the component is exactly one of a Stock Item or a Dough.
- * `quantity` is in the component's base unit (kg, l or each; kg for a Dough) as an
+ * or a Prep (per batch); the component is exactly one of a Stock Item or a Prep.
+ * `quantity` is in the component's base unit (kg, l or each; a Prep's yield unit) as an
  * exact decimal; it is entered and shown in g, ml or each. `position` keeps the order
  * the lines were entered in. Deleting the owner deletes its lines; a component in use
  * can't be deleted ("no action" rather than "restrict", checked at the end of the statement,
@@ -220,23 +227,23 @@ export const recipeLine = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     productId: text("product_id").references(() => product.id, { onDelete: "cascade" }),
-    doughId: text("dough_id").references(() => dough.id, { onDelete: "cascade" }),
+    prepId: text("prep_id").references(() => prep.id, { onDelete: "cascade" }),
     componentStockItemId: text("component_stock_item_id").references(() => stockItem.id, { onDelete: "no action" }),
-    componentDoughId: text("component_dough_id").references(() => dough.id, { onDelete: "no action" }),
+    componentPrepId: text("component_prep_id").references(() => prep.id, { onDelete: "no action" }),
     quantity: numeric("quantity", { precision: 14, scale: 4 }).notNull(),
     position: integer("position").notNull(),
   },
   (t) => [
-    check("recipe_line_one_owner", sql`num_nonnulls(${t.productId}, ${t.doughId}) = 1`),
-    check("recipe_line_one_component", sql`num_nonnulls(${t.componentStockItemId}, ${t.componentDoughId}) = 1`),
+    check("recipe_line_one_owner", sql`num_nonnulls(${t.productId}, ${t.prepId}) = 1`),
+    check("recipe_line_one_component", sql`num_nonnulls(${t.componentStockItemId}, ${t.componentPrepId}) = 1`),
     check("recipe_line_quantity_positive", sql`${t.quantity} > 0`),
     // With exactly one owner and one component set, this is unique per (owner, component).
     unique("recipe_line_owner_component_uq")
-      .on(t.productId, t.doughId, t.componentStockItemId, t.componentDoughId)
+      .on(t.productId, t.prepId, t.componentStockItemId, t.componentPrepId)
       .nullsNotDistinct(),
-    index("recipe_line_dough_idx").on(t.doughId),
+    index("recipe_line_prep_idx").on(t.prepId),
     index("recipe_line_component_stock_item_idx").on(t.componentStockItemId),
-    index("recipe_line_component_dough_idx").on(t.componentDoughId),
+    index("recipe_line_component_prep_idx").on(t.componentPrepId),
   ],
 );
 

@@ -3,30 +3,31 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ActiveBadge } from "@/components/active-badge";
+import { CreateWithRecipeDialog } from "@/components/create-with-recipe-dialog";
+import { Field } from "@/components/field";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Product, ProductAlias } from "@/server/catalog";
-import { createProductAction, removeProductAliasAction, renameProductAction, setProductActiveAction } from "./actions";
+import type { RecipeComponent } from "@/server/recipes/values";
+import { createProductWithRecipeAction, removeProductAliasAction, renameProductAction, setProductActiveAction } from "./actions";
 
-export function CreateProductForm() {
-  const [error, action, pending] = useActionState(createProductAction, null);
+/** New Product: a pop-up taking the Product's name with its Recipe for one unit, saved together. */
+export function NewProductDialog({ components }: { components: RecipeComponent[] }) {
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
-      <Label>
-        New Product <Input name="name" required className="w-56" />
-      </Label>
-      <Button type="submit" disabled={pending}>
-        Add
-      </Button>
-      {error && (
-        <StatusText tone="error" role="alert" inline>
-          {error}
-        </StatusText>
-      )}
-    </form>
+    <CreateWithRecipeDialog
+      label="New Product"
+      title="New Product"
+      description="What goes into one unit of the Product."
+      recipeHeading="Recipe for one unit"
+      components={components}
+      action={createProductWithRecipeAction}
+    >
+      <Field label="Name">
+        <Input name="name" required className="w-56" />
+      </Field>
+    </CreateWithRecipeDialog>
   );
 }
 
