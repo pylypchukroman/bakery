@@ -6,12 +6,14 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { STOCK_ITEM_KINDS, STOCK_UNITS } from "../stock/values";
 
 // Auth tables in the shape Better Auth (core + organization plugin) expects.
 // Better Auth owns writes to these; domain code reads them through the organizations module.
@@ -144,6 +146,75 @@ export const product = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("product_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
+
+/** Stock: whether a Stock Item goes into the food or holds or labels a Product. */
+export const stockItemKind = pgEnum("stock_item_kind", STOCK_ITEM_KINDS);
+
+/** Stock: the base unit every quantity of a Stock Item is kept in. Fixed once the Stock Item exists. */
+export const stockUnit = pgEnum("stock_unit", STOCK_UNITS);
+
+/**
+ * Stock: anything the bakery buys and counts. `nameKey` is the name normalised by
+ * `nameKey()` in src/server/catalog/names.ts; uniqueness per Organization is on it.
+ */
+export const stockItem = pgTable(
+  "stock_item",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    kind: stockItemKind("kind").notNull(),
+    unit: stockUnit("unit").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+);
+
+/**
+ * Stock: a physical count of Stock Items on the shelves, taken at the end of its date.
+ * At most one per date per Organization; a Stock Item left out wasn't counted that time.
+ */
+export const stockCount = pgTable(
+  "stock_count",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stock_count_organization_date_uq").on(t.organizationId, t.date)],
+);
+
+/** Stock: one Stock Item's counted quantity on a Stock Count, in the Stock Item's unit. */
+export const stockCountLine = pgTable(
+  "stock_count_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    stockCountId: text("stock_count_id")
+      .notNull()
+      .references(() => stockCount.id, { onDelete: "cascade" }),
+    stockItemId: text("stock_item_id")
+      .notNull()
+      .references(() => stockItem.id),
+    quantity: numeric("quantity", { precision: 14, scale: 4 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("stock_count_line_count_item_uq").on(t.stockCountId, t.stockItemId),
+    index("stock_count_line_organization_item_idx").on(t.organizationId, t.stockItemId),
+    check("stock_count_line_quantity_not_negative", sql`${t.quantity} >= 0`),
+  ],
 );
 
 /** Catalog: a wholesale business the bakery delivers to. */

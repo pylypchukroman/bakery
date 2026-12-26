@@ -148,7 +148,7 @@ Hydration as a separate tool, and costing: not now.
 
 ### Stock and purchasing
 
-- A **Stock Item** is an Ingredient or Packaging, with a base unit (kg, g, each).
+- A **Stock Item** is an Ingredient or Packaging, with a base unit (kg, l, each), fixed once it exists.
 - Each Stock Item has one preferred **Supplier**, a pack size, and a **Safety Stock** (default 0).
 - Each Supplier has a lead time / order deadline and delivery days.
 - A **Stock Count** is a physical count that resets Stock on Hand.

@@ -1,4 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { isRealDate } from "../dates";
 import { customer, product } from "../db/schema";
 import { ValidationError } from "../errors";
 import type { RequestContext } from "../request-context";
@@ -14,12 +15,8 @@ export function isValidQuantity(quantity: unknown): quantity is number {
   return typeof quantity === "number" && Number.isInteger(quantity) && quantity > 0;
 }
 
-/** A real calendar date written yyyy-mm-dd. */
-export function isDeliveryDate(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
+/** A Delivery Date is a real calendar date written yyyy-mm-dd. */
+export const isDeliveryDate = isRealDate;
 
 /** An Order Source from text in any case ("WhatsApp", "phone"), or null if it isn't one of the five. */
 export function parseOrderSource(text: string): OrderSource | null {
