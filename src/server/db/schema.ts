@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -176,7 +177,11 @@ export const stockItem = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+  (t) => [
+    uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    // The target of composite foreign keys that keep a reference inside the Organization.
+    unique("stock_item_id_organization_uq").on(t.id, t.organizationId),
+  ],
 );
 
 /** Recipes: what a Prep is, as a label only. Existing Preps were all doughs. */
@@ -485,5 +490,65 @@ export const supplier = pgTable(
     uniqueIndex("supplier_organization_name_key_uq").on(t.organizationId, t.nameKey),
     check("supplier_delivery_weekdays_valid", sql`${t.deliveryWeekdays} <@ array[1,2,3,4,5,6,7]`),
     check("supplier_deadline_days_before_not_negative", sql`${t.deadlineDaysBefore} >= 0`),
+    unique("supplier_id_organization_uq").on(t.id, t.organizationId),
+  ],
+);
+
+/**
+ * Purchasing: Stock Items ordered from one Supplier for an expected delivery date. Open while
+ * `receivedDate` is null; once received it is fixed. Its Supplier is in the same Organization
+ * (composite foreign key).
+ */
+export const purchaseOrder = pgTable(
+  "purchase_order",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    supplierId: text("supplier_id").notNull(),
+    expectedDeliveryDate: date("expected_delivery_date", { mode: "string" }).notNull(),
+    receivedDate: date("received_date", { mode: "string" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "purchase_order_supplier_fk",
+      columns: [t.supplierId, t.organizationId], foreignColumns: [supplier.id, supplier.organizationId] }),
+    unique("purchase_order_id_organization_uq").on(t.id, t.organizationId),
+    index("purchase_order_organization_received_idx").on(t.organizationId, t.receivedDate),
+  ],
+);
+
+/**
+ * Purchasing: one Stock Item on a Purchase Order, at most once, with the quantity ordered and,
+ * once received, the quantity that arrived; both in the Stock Item's unit, at Stock Count precision.
+ */
+export const purchaseOrderLine = pgTable(
+  "purchase_order_line",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    purchaseOrderId: text("purchase_order_id").notNull(),
+    stockItemId: text("stock_item_id").notNull(),
+    orderedQuantity: numeric("ordered_quantity", { precision: 14, scale: 4 }).notNull(),
+    receivedQuantity: numeric("received_quantity", { precision: 14, scale: 4 }),
+  },
+  (t) => [
+    foreignKey({
+      name: "purchase_order_line_purchase_order_fk",
+      columns: [t.purchaseOrderId, t.organizationId],
+      foreignColumns: [purchaseOrder.id, purchaseOrder.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "purchase_order_line_stock_item_fk",
+      columns: [t.stockItemId, t.organizationId], foreignColumns: [stockItem.id, stockItem.organizationId] }),
+    uniqueIndex("purchase_order_line_order_item_uq").on(t.purchaseOrderId, t.stockItemId),
+    index("purchase_order_line_organization_item_idx").on(t.organizationId, t.stockItemId),
+    check("purchase_order_line_ordered_positive", sql`${t.orderedQuantity} > 0`),
+    check("purchase_order_line_received_not_negative", sql`${t.receivedQuantity} >= 0`),
   ],
 );
