@@ -9,7 +9,7 @@ export {
   type Supplier,
   type SupplierSchedule,
 } from "./suppliers";
-export { WEEKDAY_LABELS, WEEKDAYS, type Weekday } from "./values";
+export { canSeePurchasing, WEEKDAY_LABELS, WEEKDAYS, type Weekday } from "./values";
 export {
   createPurchaseOrder,
   deletePurchaseOrder,

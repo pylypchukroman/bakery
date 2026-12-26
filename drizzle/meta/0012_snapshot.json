@@ -1,5 +1,5 @@
 {
-  "id": "7e8f91d3-efe6-43d5-a061-dd61c6fb1692",
+  "id": "4c6d33b2-7714-4b84-949a-79bd66aa8251",
   "prevId": "b274bb0b-4399-4f06-a89f-d16672fe870f",
   "version": "7",
   "dialect": "postgresql",
@@ -1122,6 +1122,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "order_cutoff_days_before": {
+          "name": "order_cutoff_days_before",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "order_cutoff_time": {
+          "name": "order_cutoff_time",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'14:00'"
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -1149,7 +1163,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "organization_settings_order_cutoff_days_range": {
+          "name": "organization_settings_order_cutoff_days_range",
+          "value": "\"organization_settings\".\"order_cutoff_days_before\" between 0 and 30"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.prep": {
@@ -1479,268 +1498,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.purchase_order": {
-      "name": "purchase_order",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "supplier_id": {
-          "name": "supplier_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expected_delivery_date": {
-          "name": "expected_delivery_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "received_date": {
-          "name": "received_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "purchase_order_organization_received_idx": {
-          "name": "purchase_order_organization_received_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "received_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "purchase_order_organization_id_organization_id_fk": {
-          "name": "purchase_order_organization_id_organization_id_fk",
-          "tableFrom": "purchase_order",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "purchase_order_supplier_fk": {
-          "name": "purchase_order_supplier_fk",
-          "tableFrom": "purchase_order",
-          "tableTo": "supplier",
-          "columnsFrom": [
-            "supplier_id",
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id",
-            "organization_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "purchase_order_id_organization_uq": {
-          "name": "purchase_order_id_organization_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "organization_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.purchase_order_line": {
-      "name": "purchase_order_line",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purchase_order_id": {
-          "name": "purchase_order_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "stock_item_id": {
-          "name": "stock_item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ordered_quantity": {
-          "name": "ordered_quantity",
-          "type": "numeric(14, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "received_quantity": {
-          "name": "received_quantity",
-          "type": "numeric(14, 4)",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "purchase_order_line_order_item_uq": {
-          "name": "purchase_order_line_order_item_uq",
-          "columns": [
-            {
-              "expression": "purchase_order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "stock_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "purchase_order_line_organization_item_idx": {
-          "name": "purchase_order_line_organization_item_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "stock_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "purchase_order_line_organization_id_organization_id_fk": {
-          "name": "purchase_order_line_organization_id_organization_id_fk",
-          "tableFrom": "purchase_order_line",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "purchase_order_line_purchase_order_fk": {
-          "name": "purchase_order_line_purchase_order_fk",
-          "tableFrom": "purchase_order_line",
-          "tableTo": "purchase_order",
-          "columnsFrom": [
-            "purchase_order_id",
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id",
-            "organization_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "purchase_order_line_stock_item_fk": {
-          "name": "purchase_order_line_stock_item_fk",
-          "tableFrom": "purchase_order_line",
-          "tableTo": "stock_item",
-          "columnsFrom": [
-            "stock_item_id",
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id",
-            "organization_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "purchase_order_line_ordered_positive": {
-          "name": "purchase_order_line_ordered_positive",
-          "value": "\"purchase_order_line\".\"ordered_quantity\" > 0"
-        },
-        "purchase_order_line_received_not_negative": {
-          "name": "purchase_order_line_received_not_negative",
-          "value": "\"purchase_order_line\".\"received_quantity\" >= 0"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.recipe_line": {
@@ -2362,16 +2119,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "stock_item_id_organization_uq": {
-          "name": "stock_item_id_organization_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "organization_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -2486,16 +2234,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "supplier_id_organization_uq": {
-          "name": "supplier_id_organization_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "organization_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "supplier_delivery_weekdays_valid": {

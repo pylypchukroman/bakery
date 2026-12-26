@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -129,8 +130,13 @@ export const organizationSettings = pgTable("organization_settings", {
     .primaryKey()
     .references(() => organization.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull(),
+  /** Order Cutoff: Orders for a Delivery Date are final from this many days before it, at `orderCutoffTime`, in `timezone`. */
+  orderCutoffDaysBefore: integer("order_cutoff_days_before").notNull().default(1),
+  orderCutoffTime: time("order_cutoff_time").notNull().default("14:00"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  check("organization_settings_order_cutoff_days_range", sql`${t.orderCutoffDaysBefore} between 0 and 30`),
+]);
 
 /**
  * Catalog: a baked good the bakery sells. `nameKey` is the name normalised by
@@ -174,11 +180,19 @@ export const stockItem = pgTable(
     kind: stockItemKind("kind").notNull(),
     unit: stockUnit("unit").notNull(),
     active: boolean("active").notNull().default(true),
+    /** Purchasing: whom the Purchase List orders this from; null when not chosen yet. */
+    preferredSupplierId: text("preferred_supplier_id").references((): AnyPgColumn => supplier.id),
+    /** Purchasing: what the Supplier sells one pack of, in `unit`; null when not set. */
+    packSize: numeric("pack_size", { precision: 14, scale: 4 }),
+    /** Purchasing: the minimum the Purchase List keeps on the shelves, in `unit`. */
+    safetyStock: numeric("safety_stock", { precision: 14, scale: 4 }).notNull().default("0"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("stock_item_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    check("stock_item_pack_size_positive", sql`${t.packSize} > 0`),
+    check("stock_item_safety_stock_not_negative", sql`${t.safetyStock} >= 0`),
     // The target of composite foreign keys that keep a reference inside the Organization.
     unique("stock_item_id_organization_uq").on(t.id, t.organizationId),
   ],

@@ -86,7 +86,7 @@ flowchart TD
 2. **Demand** per Product and Delivery Date: before the Order Cutoff, the larger of (Orders, Forecast); after it, Orders only.
 3. The **Production Plan** spreads Demand + Production Buffer across work dates and shifts according to each product's stages.
 4. **Recipes** turn the plan into Stock Item usage by date.
-5. **Stock on Hand** = last Stock Count − planned usage + Purchase Orders received. Until the Production Plan exists, usage is Orders × Recipe on each Delivery Date ([ADR-0004](adr/0004-stock-usage-from-orders-until-production-plan.md)).
+5. **Stock on Hand** = last Stock Count − planned usage + Purchase Orders received. Until the Production Plan exists, usage is Demand × Recipe on each Delivery Date ([ADR-0004](adr/0004-stock-usage-from-orders-until-production-plan.md), [ADR-0005](adr/0005-stock-usage-from-demand-until-production-plan.md)).
 6. The **Purchase List** shows what to order from each Supplier, and by when.
 7. Manual overrides of the plan and the Forecast never change the Orders.
 
@@ -152,7 +152,7 @@ Hydration as a separate tool, and costing: not now.
 - Each Stock Item has one preferred **Supplier**, a pack size, and a **Safety Stock** (default 0).
 - Each Supplier has a lead time / order deadline and delivery days.
 - A **Stock Count** is a physical count that resets Stock on Hand.
-- **Stock on Hand today** is calculated, never stored: latest Stock Count − usage from Delivery Dates after its date up to today. For now usage comes from Orders × Recipe, not the Production Plan; see [ADR-0004](adr/0004-stock-usage-from-orders-until-production-plan.md).
+- **Stock on Hand today** is calculated, never stored: latest Stock Count − usage from Delivery Dates after its date up to today. For now usage comes from Demand × Recipe, not the Production Plan: delivered Orders up to today, and each later day's Demand in the projection; see [ADR-0004](adr/0004-stock-usage-from-orders-until-production-plan.md) and [ADR-0005](adr/0005-stock-usage-from-demand-until-production-plan.md).
 - A **Purchase Order** records "ordered from Supplier"; the orders themselves are still placed by phone/email. Receiving it adds the quantity to Stock on Hand.
 - **Purchase List** per Supplier: need until the next delivery − Stock on Hand − already ordered + Safety Stock, rounded up to whole packs, with an "order by" date.
 
@@ -166,6 +166,8 @@ Hydration as a separate tool, and costing: not now.
 4. **Forecast**: prediction, and Demand that includes the Forecast before the cutoff.
 
 Import comes first because every later step needs real Orders, and by step 4 the history is already loaded and checked.
+
+**Changed in practice:** stock and purchasing (step 3) are being built before the Production Plan, with usage estimated as Demand × Recipe, and the core of the Forecast rule (median per Customer, Order Cutoff) arrives with them rather than in step 4. Exceptional Days, Forecast Overrides and the forecast-error view stay in step 4. See [ADR-0005](adr/0005-stock-usage-from-demand-until-production-plan.md).
 
 **Not in this plan:** café portal, price lists, payments, Xero, routes, driver, AI chat, order NLP, Standing Orders in the app, Ordermentum CSV import (later), automatic sync with the Ordermentum API, sending Purchase Orders to suppliers.
 

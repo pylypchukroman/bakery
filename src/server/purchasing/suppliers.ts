@@ -5,7 +5,7 @@ import { getDb } from "../db/client";
 import { supplier } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
-import { isTimeOfDay, isWeekday, type Weekday } from "./values";
+import { isTimeOfDay, isWeekday, PURCHASING_READ_ROLES, type Weekday } from "./values";
 
 export type Supplier = {
   id: string;
@@ -21,9 +21,6 @@ export type Supplier = {
 
 export type SupplierSchedule = Pick<Supplier, "deliveryWeekdays" | "deadlineDaysBefore" | "deadlineTime">;
 
-/** Who may see Suppliers; changing them is org_admin only. Bakers see none of purchasing. */
-const READ_ROLES = ["org_admin", "production"] as const;
-
 const columns = {
   id: supplier.id,
   name: supplier.name,
@@ -37,7 +34,7 @@ type Row = { [K in keyof typeof columns]: (typeof columns)[K]["_"]["data"] };
 
 /** The Organization's Suppliers, active and inactive, by name. */
 export async function listSuppliers(ctx: RequestContext): Promise<Supplier[]> {
-  requireRole(ctx, ...READ_ROLES);
+  requireRole(ctx, ...PURCHASING_READ_ROLES);
   const rows = await getDb()
     .select(columns)
     .from(supplier)
@@ -47,7 +44,7 @@ export async function listSuppliers(ctx: RequestContext): Promise<Supplier[]> {
 }
 
 export async function getSupplier(ctx: RequestContext, id: string): Promise<Supplier> {
-  requireRole(ctx, ...READ_ROLES);
+  requireRole(ctx, ...PURCHASING_READ_ROLES);
   const [row] = await getDb().select(columns).from(supplier).where(own(ctx, id));
   if (!row) throw new NotFoundError("Supplier");
   return toSupplier(row);

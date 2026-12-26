@@ -333,6 +333,25 @@ describe("stock: Projected Stock on Hand", () => {
   });
 });
 
+describe("stock: Projected Stock on Hand from Demand", () => {
+  it("charges Demand × Recipe on a future day with no Orders yet; today still charges delivered Orders only", async () => {
+    const admin = await bakery();
+    const { butter, croissant, cafe } = await croissants(admin);
+    // The Cafe took 50 croissants on day 3's weekday in each of the last six weeks, all before the count.
+    for (let week = 1; week <= 6; week++) await order(admin, cafe.id, day(3 - 7 * week), croissant.id, 50);
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: butter.id, quantity: "10" }] });
+    await order(admin, cafe.id, day(0), croissant.id, 40); // today: 3.2 kg dough → 0.8 kg butter
+
+    // Day 3 has no Orders; its Forecast is 50 croissants → 4 kg dough → butter 4 × 600/2400 = 1 kg.
+    // No other day in the horizon has history. On hand 10 − 0.8 = 9.2; projected 9.2 − 1 = 8.2.
+    expect((await listStockOnHand(admin)).items.find((i) => i.name === "Butter")).toMatchObject({
+      usedSince: "0.8",
+      onHand: { value: "9.2", short: false },
+      projected: { value: "8.2", short: false },
+    });
+  });
+});
+
 describe("stock: Stock on Hand through litre and piece Preps", () => {
   it("charges Stock Items through 50 ml of a 3 l sauce and 1 of a 24-piece batch of tart shells, today and projected", async () => {
     const admin = await bakery();
@@ -359,12 +378,13 @@ describe("stock: Stock on Hand through litre and piece Preps", () => {
 
     // One tart: sauce 0.05 l of 3 l → butter 1.5 × 0.05/3 = 0.025 kg, cream 1.2 × 0.05/3 = 0.02 l;
     // shell 1 of 24 → flour 2.4/24 = 0.1 kg, butter 1.2/24 = 0.05 kg. Butter per tart 0.075 kg.
-    // 10 tarts by today, 40 by the horizon.
+    // 10 tarts by today. By the horizon: + 30 on day 3, + 10 on day 6, whose Forecast is day −1's
+    // 10 (its only week of history) — 50 tarts.
     const items = (await listStockOnHand(admin)).items.map((i) => [i.name, i.usedSince, i.onHand?.value, i.projected?.value]);
     expect(items).toEqual([
-      ["Butter", "0.75", "4.25", "2"],
-      ["Cream", "0.2", "1.8", "1.2"],
-      ["Flour", "1", "9", "6"],
+      ["Butter", "0.75", "4.25", "1.25"],
+      ["Cream", "0.2", "1.8", "1"],
+      ["Flour", "1", "9", "5"],
     ]);
   });
 });

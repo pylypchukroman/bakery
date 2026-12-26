@@ -5,14 +5,12 @@ import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { afterAll, describe, expect, it } from "vitest";
 import { getDb } from "../db/client";
-import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
-import { createStockItem } from "../stock";
 import { getPrep, getPrepRecipe, listPreps } from ".";
 
 // The Doughs → Preps migration, checked from the outside: Doughs saved under the old
-// schema (the only setup that has to write SQL, since no public function writes it any
-// more) read back through the Recipes module once every migration has run.
+// schema (written as SQL, since no public function writes it any more, and today's functions
+// write today's columns) read back through the Recipes module once every migration has run.
 
 const RENAME_MIGRATION = "0010_preps";
 
@@ -39,15 +37,15 @@ describe("recipes: Doughs saved before the rename to Preps", () => {
     await db.execute(sql`drop schema public cascade; drop schema if exists drizzle cascade; create schema public`);
     await migrate(db, { migrationsFolder: oldFolder });
 
-    const a = await createOrganizationWithAdmin({
-      name: "Bakery A",
-      slug: "bakery-a",
-      timezone: "Australia/Sydney",
-      admin: { name: "Alice", email: "alice@a.test", password: "password-a-123" },
-    });
-    const admin: RequestContext = { ...a, role: "org_admin" };
-    const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
-    const org = admin.organizationId;
+    // Today's code writes today's columns, so the Organization and Stock Item go in as SQL too.
+    const org = "org-a";
+    const admin: RequestContext = { organizationId: org, userId: "user-a", role: "org_admin" };
+    await db.execute(sql`insert into organization (id, name, slug) values (${org}, 'Bakery A', 'bakery-a')`);
+    await db.execute(sql`insert into organization_settings (organization_id, timezone) values (${org}, 'Australia/Sydney')`);
+    await db.execute(sql`
+      insert into stock_item (id, organization_id, name, name_key, kind, unit) values
+        ('butter', ${org}, 'Butter', 'butter', 'ingredient', 'kg')`);
+    const butter = { id: "butter" };
     await db.execute(sql`
       insert into dough (id, organization_id, name, name_key, yield_kg) values
         ('levain', ${org}, 'Levain', 'levain', 1.25),

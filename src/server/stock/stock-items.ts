@@ -2,14 +2,37 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { cleanName, isUniqueViolation, nameKey } from "../catalog/names";
 import { getDb, type Queryable } from "../db/client";
-import { stockItem } from "../db/schema";
+import { stockItem, supplier } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { ROLES } from "../organizations/roles";
 import { assertNotInRecipes } from "../recipes";
 import { requireRole, type RequestContext } from "../request-context";
-import { isStockItemKind, isStockUnit, type StockItemKind, type StockUnit } from "./values";
+import { plainDecimal } from "./decimals";
+import { isStockItemKind, isStockUnit, UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 
-export type StockItem = { id: string; name: string; kind: StockItemKind; unit: StockUnit; active: boolean };
+export type StockItem = {
+  id: string;
+  name: string;
+  kind: StockItemKind;
+  unit: StockUnit;
+  active: boolean;
+  /** The preferred Supplier the Purchase List orders this from, or null. */
+  supplierId: string | null;
+  supplierName: string | null;
+  /** One pack, in `unit`, or null when not set. */
+  packSize: string | null;
+  /** The minimum to keep on the shelves, in `unit`. */
+  safetyStock: string;
+};
+
+export type StockItemPurchasing = {
+  /** An active Supplier of the Organization, or null for none. */
+  supplierId: string | null;
+  /** As typed, in the Stock Item's unit; null for none. */
+  packSize: string | null;
+  /** As typed, in the Stock Item's unit. */
+  safetyStock: string;
+};
 
 const columns = {
   id: stockItem.id,
@@ -17,23 +40,43 @@ const columns = {
   kind: stockItem.kind,
   unit: stockItem.unit,
   active: stockItem.active,
+  supplierId: stockItem.preferredSupplierId,
+  supplierName: supplier.name,
+  packSize: stockItem.packSize,
+  safetyStock: stockItem.safetyStock,
 };
+
+function select(db: Queryable = getDb()) {
+  return db.select(columns).from(stockItem).leftJoin(supplier, eq(supplier.id, stockItem.preferredSupplierId));
+}
+
+/** Decimals as stored ("25.0000") written plainly ("25"). */
+function toStockItem(row: StockItem): StockItem {
+  return {
+    ...row,
+    packSize: row.packSize === null ? null : plainDecimal(row.packSize),
+    safetyStock: plainDecimal(row.safetyStock),
+  };
+}
 
 /** The Organization's Stock Items, active and inactive, by name. Every role may see them. */
 export async function listStockItems(ctx: RequestContext): Promise<StockItem[]> {
   requireRole(ctx, ...ROLES);
-  return getDb()
-    .select(columns)
-    .from(stockItem)
+  const rows = await select()
     .where(eq(stockItem.organizationId, ctx.organizationId))
     .orderBy(asc(stockItem.nameKey));
+  return rows.map(toStockItem);
 }
 
 export async function getStockItem(ctx: RequestContext, id: string): Promise<StockItem> {
   requireRole(ctx, ...ROLES);
-  const [row] = await getDb().select(columns).from(stockItem).where(own(ctx, id));
+  return read(ctx, id);
+}
+
+async function read(ctx: RequestContext, id: string, db: Queryable = getDb()): Promise<StockItem> {
+  const [row] = await select(db).where(own(ctx, id));
   if (!row) throw new NotFoundError("Stock Item");
-  return row;
+  return toStockItem(row);
 }
 
 /** The unit is chosen here and never changes: Stock Counts and Recipes keep quantities in it. */
@@ -47,11 +90,11 @@ export async function createStockItem(
   const unit = validUnit(input.unit);
   await assertNameFree(ctx, name);
   try {
-    const [row] = await getDb()
+    const id = randomUUID();
+    await getDb()
       .insert(stockItem)
-      .values({ id: randomUUID(), organizationId: ctx.organizationId, name, nameKey: nameKey(name), kind, unit })
-      .returning(columns);
-    return row;
+      .values({ id, organizationId: ctx.organizationId, name, nameKey: nameKey(name), kind, unit });
+    return await read(ctx, id);
   } catch (error) {
     if (isUniqueViolation(error)) throw nameTaken(name);
     throw error;
@@ -91,6 +134,46 @@ export async function reactivateStockItem(ctx: RequestContext, id: string): Prom
   return update(ctx, id, { active: true });
 }
 
+/**
+ * Sets the preferred Supplier, pack size and Safety Stock, in the Stock Item's unit and to its
+ * decimals. The Supplier must be the Organization's and active, unless it is already this item's.
+ */
+export async function setStockItemPurchasing(
+  ctx: RequestContext,
+  id: string,
+  input: StockItemPurchasing,
+): Promise<StockItem> {
+  requireRole(ctx, "org_admin");
+  const item = await read(ctx, id);
+  const places = UNIT_DECIMALS[item.unit];
+  const packSize = input.packSize === null ? null : parseQuantity(input.packSize, places);
+  if (input.packSize !== null && (packSize === null || Number(packSize) === 0)) {
+    throw badQuantity("The pack size", "more than 0", item.unit, places);
+  }
+  const safetyStock = parseQuantity(input.safetyStock, places);
+  if (safetyStock === null) throw badQuantity("The Safety Stock", "0 or more", item.unit, places);
+  if (input.supplierId !== null && input.supplierId !== item.supplierId) {
+    const [found] = await getDb()
+      .select({ name: supplier.name, active: supplier.active })
+      .from(supplier)
+      .where(and(eq(supplier.id, input.supplierId), eq(supplier.organizationId, ctx.organizationId)));
+    if (!found) throw new NotFoundError("Supplier");
+    if (!found.active) throw new ValidationError(`${found.name} is inactive and can't be chosen as a Supplier.`);
+  }
+  return update(ctx, id, { preferredSupplierId: input.supplierId, packSize, safetyStock });
+}
+
+/** A quantity of 0 or more written as plain digits with at most `places` decimals, else null. */
+function parseQuantity(raw: string, places: number): string | null {
+  const text = raw.trim();
+  const pattern = new RegExp(`^\\d{1,9}(\\.\\d{1,${places}})?$`);
+  return pattern.test(text) ? text : null;
+}
+
+function badQuantity(what: string, range: string, unit: StockUnit, places: number): ValidationError {
+  return new ValidationError(`${what}: enter ${range} ${unit}, written like 12.5 or 0.5, with at most ${places} decimals.`);
+}
+
 /** The Stock Item with this id in the caller's Organization; another Organization's id matches nothing. */
 function own(ctx: RequestContext, id: string) {
   return and(eq(stockItem.id, id), eq(stockItem.organizationId, ctx.organizationId));
@@ -102,19 +185,19 @@ async function update(
   values: Partial<typeof stockItem.$inferInsert>,
   db: Queryable = getDb(),
 ) {
-  const [row] = await db
+  const updated = await db
     .update(stockItem)
     .set({ ...values, updatedAt: new Date() })
     .where(own(ctx, id))
-    .returning(columns);
-  if (!row) throw new NotFoundError("Stock Item");
-  return row;
+    .returning({ id: stockItem.id });
+  if (updated.length === 0) throw new NotFoundError("Stock Item");
+  return read(ctx, id, db);
 }
 
 /** Throws if another Stock Item in the Organization already has this name (ignoring case and spaces). */
 async function assertNameFree(ctx: RequestContext, name: string, exceptId?: string) {
   const [clash] = await getDb()
-    .select(columns)
+    .select({ id: stockItem.id, name: stockItem.name })
     .from(stockItem)
     .where(and(eq(stockItem.organizationId, ctx.organizationId), eq(stockItem.nameKey, nameKey(name))));
   if (clash && clash.id !== exceptId) throw nameTaken(clash.name);

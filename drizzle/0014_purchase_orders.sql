@@ -9,8 +9,7 @@ CREATE TABLE "purchase_order" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "purchase_order_id_organization_uq" UNIQUE("id","organization_id")
-);
---> statement-breakpoint
+);--> statement-breakpoint
 CREATE TABLE "purchase_order_line" (
 	"id" text PRIMARY KEY NOT NULL,
 	"organization_id" text NOT NULL,
@@ -20,8 +19,7 @@ CREATE TABLE "purchase_order_line" (
 	"received_quantity" numeric(14, 4),
 	CONSTRAINT "purchase_order_line_ordered_positive" CHECK ("purchase_order_line"."ordered_quantity" > 0),
 	CONSTRAINT "purchase_order_line_received_not_negative" CHECK ("purchase_order_line"."received_quantity" >= 0)
-);
---> statement-breakpoint
+);--> statement-breakpoint
 ALTER TABLE "purchase_order" ADD CONSTRAINT "purchase_order_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "purchase_order" ADD CONSTRAINT "purchase_order_supplier_fk" FOREIGN KEY ("supplier_id","organization_id") REFERENCES "public"."supplier"("id","organization_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "purchase_order_line" ADD CONSTRAINT "purchase_order_line_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

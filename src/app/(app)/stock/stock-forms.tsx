@@ -15,6 +15,7 @@ import {
   renameStockItemAction,
   setStockItemActiveAction,
   setStockItemKindAction,
+  setStockItemPurchasingAction,
 } from "./actions";
 
 function KindOptions() {
@@ -65,12 +66,32 @@ export function CreateStockItemForm() {
   );
 }
 
-/** An editable Stock Item row; `countCells` are the Stock on Hand cells between Unit and Status. */
-export function StockItemRow({ item, countCells }: { item: StockItem; countCells: ReactNode }) {
+/** A Supplier the org_admin can choose for a Stock Item. */
+export type SupplierOption = { id: string; name: string };
+
+/**
+ * An editable Stock Item row; `countCells` are the Stock on Hand cells between Unit and the
+ * purchasing settings. `suppliers` are the active Suppliers; an inactive one already chosen stays offered.
+ */
+export function StockItemRow({
+  item,
+  countCells,
+  suppliers,
+}: {
+  item: StockItem;
+  countCells: ReactNode;
+  suppliers: SupplierOption[];
+}) {
   const [renameError, rename, renaming] = useActionState(renameStockItemAction, null);
   const [kindError, setKind, settingKind] = useActionState(setStockItemKindAction, null);
+  const [purchasingError, setPurchasing, settingPurchasing] = useActionState(setStockItemPurchasingAction, null);
   const [toggleError, toggle, toggling] = useActionState(setStockItemActiveAction, null);
-  const error = renameError ?? kindError ?? toggleError;
+  const error = renameError ?? kindError ?? purchasingError ?? toggleError;
+  const formId = `purchasing-${item.id}`;
+  const options =
+    item.supplierId && item.supplierName && !suppliers.some((s) => s.id === item.supplierId)
+      ? [...suppliers, { id: item.supplierId, name: `${item.supplierName} (inactive)` }]
+      : suppliers;
   return (
     <TableRow>
       <TableCell>
@@ -100,6 +121,46 @@ export function StockItemRow({ item, countCells }: { item: StockItem; countCells
       </TableCell>
       <TableCell>{item.unit}</TableCell>
       {countCells}
+      <TableCell>
+        <form id={formId} action={setPurchasing}>
+          <input type="hidden" name="id" value={item.id} />
+          <NativeSelect name="supplierId" defaultValue={item.supplierId ?? ""} aria-label={`Supplier of ${item.name}`}>
+            <NativeSelectOption value="">None</NativeSelectOption>
+            {options.map((s) => (
+              <NativeSelectOption key={s.id} value={s.id}>
+                {s.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </form>
+      </TableCell>
+      <TableCell>
+        <Input
+          form={formId}
+          name="packSize"
+          defaultValue={item.packSize ?? ""}
+          inputMode="decimal"
+          placeholder="None"
+          aria-label={`Pack size of ${item.name}, ${item.unit}`}
+          className="w-24"
+        />
+      </TableCell>
+      <TableCell>
+        <div className="flex gap-2">
+          <Input
+            form={formId}
+            name="safetyStock"
+            defaultValue={item.safetyStock}
+            inputMode="decimal"
+            required
+            aria-label={`Safety Stock of ${item.name}, ${item.unit}`}
+            className="w-24"
+          />
+          <Button type="submit" form={formId} variant="outline" disabled={settingPurchasing}>
+            Save
+          </Button>
+        </div>
+      </TableCell>
       <TableCell>
         <ActiveBadge active={item.active} />
       </TableCell>
