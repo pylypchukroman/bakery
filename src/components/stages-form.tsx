@@ -7,26 +7,40 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { MAX_STAGE_DAYS_BEFORE, MAX_STAGE_NOTE_LENGTH, STAGE_TYPE_NAMES, STAGE_TYPES } from "@/server/production/values";
-import { saveProductStagesAction } from "../actions";
+
+/** A whole-list save action: null on success, otherwise every problem to list above the form. */
+type SaveStagesAction = (previous: string[] | null, form: FormData) => Promise<string[] | null>;
 
 type StageRow = { key: number; type: string; daysBefore: string; shiftId: string; note: string };
 type ShiftOption = { id: string; name: string };
 
 /**
- * A Product's whole ordered stage list, saved with one Save: add, reorder, change and remove rows.
- * Each row submits `type`, `daysBefore`, `shiftId` and `note`, paired by position.
+ * A Product's or Prep's whole ordered stage list, saved with one Save: add, reorder, change and
+ * remove rows. Submits the owner's `id`, then each row's `type`, `daysBefore`, `shiftId` and `note`,
+ * paired by position.
  */
-export function ProductStagesForm({
-  productId,
+export function StagesForm({
+  save,
+  ownerId,
+  owner,
+  daysBeforeOf,
+  newType,
   stages,
   shifts,
 }: {
-  productId: string;
+  save: SaveStagesAction;
+  ownerId: string;
+  /** "Product" or "Prep", as the empty list names it. */
+  owner: string;
+  /** What days before counts back from: "the Delivery Date". */
+  daysBeforeOf: string;
+  /** The type a new row starts with. */
+  newType: string;
   stages: { type: string; daysBefore: number; shiftId: string; shiftName: string; note: string | null }[];
   /** The active Shifts, in Shift order. */
   shifts: ShiftOption[];
 }) {
-  const [problems, action, pending] = useActionState(saveProductStagesAction, null);
+  const [problems, action, pending] = useActionState(save, null);
   const [rows, setRows] = useState<StageRow[]>(() =>
     stages.map((s, key) => ({ key, type: s.type, daysBefore: String(s.daysBefore), shiftId: s.shiftId, note: s.note ?? "" })),
   );
@@ -41,7 +55,7 @@ export function ProductStagesForm({
   const change = (key: number, patch: Partial<StageRow>) =>
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const add = () => {
-    setRows((current) => [...current, { key: nextKey, type: "shape", daysBefore: "0", shiftId: shifts[0]?.id ?? "", note: "" }]);
+    setRows((current) => [...current, { key: nextKey, type: newType, daysBefore: "0", shiftId: shifts[0]?.id ?? "", note: "" }]);
     setNextKey(nextKey + 1);
   };
   const move = (index: number, by: -1 | 1) =>
@@ -53,9 +67,9 @@ export function ProductStagesForm({
 
   return (
     <form action={action} className="flex flex-col items-start gap-4">
-      <input type="hidden" name="id" value={productId} />
+      <input type="hidden" name="id" value={ownerId} />
       <ProblemList problems={problems} />
-      {rows.length === 0 && <p className="text-muted-foreground">No stages yet: the Production Plan doesn&apos;t make this Product.</p>}
+      {rows.length === 0 && <p className="text-muted-foreground">No stages yet: the Production Plan doesn&apos;t make this {owner}.</p>}
       {rows.length > 0 && (
         <ol className="flex flex-col gap-2">
           {rows.map((row, index) => (
@@ -82,7 +96,7 @@ export function ProductStagesForm({
                 step={1}
                 value={row.daysBefore}
                 onChange={(e) => change(row.key, { daysBefore: e.target.value })}
-                aria-label={`Stage ${index + 1}: days before the Delivery Date`}
+                aria-label={`Stage ${index + 1}: days before ${daysBeforeOf}`}
                 required
                 className="w-20 text-right tabular-nums"
               />

@@ -9,9 +9,18 @@ export {
   setShiftTimes,
   type Shift,
 } from "./shifts";
-export { getProductionPlan, type PlanLine, type PlanShift, type PlanWarning, type ProductionPlan, type ProductPlanLine } from "./plan";
+export {
+  getProductionPlan,
+  type PlanLine,
+  type PlanShift,
+  type PlanWarning,
+  type PrepPlanLine,
+  type ProductionPlan,
+  type ProductPlanLine,
+  type ScaledRecipeLine,
+} from "./plan";
 export { getProductionSettings, type ProductionSettings, setProductionSettings } from "./product-settings";
-export { getProductStages, saveProductStages, type Stage, type StageInput } from "./stages";
+export { getPrepStages, getProductStages, savePrepStages, saveProductStages, type Stage, type StageInput } from "./stages";
 export {
   isStageType,
   MAX_STAGE_DAYS_BEFORE,

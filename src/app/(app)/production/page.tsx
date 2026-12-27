@@ -8,7 +8,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { addDays, isRealDate, todayIn } from "@/server/dates";
 import { getOrganization } from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
-import { getProductionPlan, STAGE_TYPE_NAMES, type PlanLine, type PlanShift } from "@/server/production";
+import {
+  getProductionPlan,
+  STAGE_TYPE_NAMES,
+  type PlanLine,
+  type PlanShift,
+  type PlanWarning,
+  type PrepPlanLine,
+  type ProductPlanLine,
+} from "@/server/production";
 import { param } from "../orders/dates";
 import { dayLabel, fullDate } from "../orders/inbox";
 
@@ -55,14 +63,16 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
       <h2>{fullDate(date)}</h2>
       <p className="text-muted-foreground">
         Calculated from today&apos;s Orders, Forecast and setup{date < today ? ", so a past date isn't a record of what was made" : ""}.
-        Pieces are Demand plus the Production Buffer, rounded up. A line is final once the Order Cutoff has passed
-        for every Delivery Date behind it.
+        Pieces are Demand plus the Production Buffer, rounded up; Prep quantities are exact, from those pieces through
+        the Recipes. A line is final once the Order Cutoff has passed for every Delivery Date behind it.
       </p>
       {plan.warnings.length > 0 && (
         <div role="status" className="flex flex-col gap-1">
           {plan.warnings.map((w) => (
-            <StatusText key={w.productId} tone="warning">
-              {w.name} has Demand but no stages, so the plan makes it nowhere.
+            <StatusText key={warningKey(w)} tone="warning">
+              {w.kind === "product_without_stages"
+                ? `${w.name} has Demand but no stages, so the plan makes it nowhere.`
+                : `${w.name} is needed but has no stages, so the plan mixes it nowhere.`}
             </StatusText>
           ))}
         </div>
@@ -92,12 +102,16 @@ function ShiftSheets({ shift }: { shift: PlanShift }) {
 }
 
 function Sheet({ title, lines }: { title: string; lines: PlanLine[] }) {
+  const preps = lines.filter((line) => line.kind === "prep");
+  const products = lines.filter((line) => line.kind === "product");
   return (
     <div className="flex flex-col gap-1">
       <h3>{title}</h3>
-      {lines.length === 0 ? (
-        <p className="text-muted-foreground">Nothing.</p>
-      ) : (
+      {preps.map((line, i) => (
+        <PrepLine key={i} line={line} />
+      ))}
+      {lines.length === 0 && <p className="text-muted-foreground">Nothing.</p>}
+      {products.length > 0 && (
         <Table>
           <TableHeader>
             <TableRow>
@@ -111,7 +125,7 @@ function Sheet({ title, lines }: { title: string; lines: PlanLine[] }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {lines.map((line, i) => (
+            {products.map((line, i) => (
               <TableRow key={i}>
                 <TableCell>{line.name}</TableCell>
                 <TableCell>{STAGE_TYPE_NAMES[line.stageType]}</TableCell>
@@ -129,8 +143,53 @@ function Sheet({ title, lines }: { title: string; lines: PlanLine[] }) {
   );
 }
 
+/** A Prep to mix: its exact quantity, ≈ batches and Recipe scaled to that quantity. */
+function PrepLine({ line }: { line: PrepPlanLine }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h4>
+        {line.name} <span className="text-muted-foreground">{STAGE_TYPE_NAMES[line.stageType]}</span>
+      </h4>
+      <p>
+        <span className="tabular-nums font-medium">
+          {line.quantity} {line.unit}
+        </span>{" "}
+        <span className="text-muted-foreground tabular-nums">≈ {line.batches} batches</span> · For{" "}
+        {line.deliveryDates.map(dayLabel).join(", ")} · {line.final ? "Final" : "Includes Forecast"}
+        {line.note && <> · {line.note}</>}
+      </p>
+      {line.recipe.length === 0 ? (
+        <p className="text-muted-foreground">No Recipe yet.</p>
+      ) : (
+        <Table className="w-fit">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{line.name} Recipe, scaled</TableHead>
+              <TableHead className="text-right">Quantity</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {line.recipe.map((r) => (
+              <TableRow key={`${r.componentKind}:${r.componentId}`}>
+                <TableCell>{r.name}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {r.quantity} {r.unit}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </div>
+  );
+}
+
+function warningKey(w: PlanWarning): string {
+  return w.kind === "product_without_stages" ? `product:${w.productId}` : `prep:${w.prepId}`;
+}
+
 /** "4 trays, last tray 11", "4 trays" when they're all full, or nothing without pieces per tray. */
-function traysText(line: PlanLine): string {
+function traysText(line: ProductPlanLine): string {
   if (!line.trays) return "";
   const { count, perTray, lastTray } = line.trays;
   const trays = `${count} tray${count === 1 ? "" : "s"}`;

@@ -8,7 +8,7 @@ import { requirePageContext } from "@/server/page-context";
 import { saveProductStages, setProductionSettings } from "@/server/production";
 import { createProductWithRecipe, saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import { createWithRecipeForm, type RecipeResult, saveRecipeForm, saveWholeListForm } from "../recipe-save";
+import { createWithRecipeForm, formNumber, formStages, type RecipeResult, saveRecipeForm, saveWholeListForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -65,31 +65,9 @@ export async function saveProductRecipeAction(_prev: RecipeResult, form: FormDat
   return saveRecipeForm(form, "/products", (ctx, id, lines) => saveProductRecipe(ctx, id, { lines }));
 }
 
-const stagesForm = z.object({
-  id: z.string(),
-  type: z.array(z.string()),
-  daysBefore: z.array(z.string()),
-  shiftId: z.array(z.string()),
-  note: z.array(z.string()),
-});
-
-/** A whole number typed in a form; NaN when blank, so the domain refuses it rather than reading 0. */
-function formNumber(text: string): number {
-  return text.trim() === "" ? Number.NaN : Number(text);
-}
-
-/** Saves a Product's whole stage list: each stage's `type`, `daysBefore`, `shiftId` and `note`, paired by position. */
+/** Saves a Product's whole stage list. */
 export async function saveProductStagesAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
-  return saveWholeListForm(form, "/products", (ctx, id) => {
-    const { type, daysBefore, shiftId, note } = parseForm(stagesForm, form);
-    const stages = type.map((t, i) => ({
-      type: t,
-      daysBefore: formNumber(daysBefore[i] ?? ""),
-      shiftId: shiftId[i] ?? "",
-      note: note[i] ?? "",
-    }));
-    return saveProductStages(ctx, id, { stages });
-  });
+  return saveWholeListForm(form, "/products", (ctx, id) => saveProductStages(ctx, id, { stages: formStages(form) }));
 }
 
 const settingsForm = z.object({ id: z.string(), productionBufferPercent: z.string(), piecesPerTray: z.string() });

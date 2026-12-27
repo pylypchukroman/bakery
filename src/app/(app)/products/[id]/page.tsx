@@ -3,15 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActiveBadge } from "@/components/active-badge";
 import { RecipeTable } from "@/components/recipe-table";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StageTable } from "@/components/stage-table";
+import { StagesForm } from "@/components/stages-form";
 import { getProduct } from "@/server/catalog";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { getProductionSettings, getProductStages, listShifts, STAGE_TYPE_NAMES, type Stage } from "@/server/production";
+import { getProductionSettings, getProductStages, listShifts } from "@/server/production";
 import { getProductRecipe, listRecipeComponents } from "@/server/recipes";
 import { ProductionSettingsForm } from "./production-settings-form";
 import { ProductRecipeForm } from "./recipe-form";
-import { ProductStagesForm } from "./stages-form";
+import { saveProductStagesAction } from "../actions";
 
 /**
  * A Product's own page: the Recipe for one unit, as entered, and how the Production Plan makes it
@@ -77,8 +78,12 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
       {canEdit ? (
         <>
           <ProductionSettingsForm productId={product.id} {...settings} />
-          <ProductStagesForm
-            productId={product.id}
+          <StagesForm
+            save={saveProductStagesAction}
+            ownerId={product.id}
+            owner="Product"
+            daysBeforeOf="the Delivery Date"
+            newType="shape"
             stages={stages}
             shifts={(await listShifts(ctx)).filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
           />
@@ -87,31 +92,5 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
         <StageTable stages={stages} />
       )}
     </>
-  );
-}
-
-function StageTable({ stages }: { stages: Stage[] }) {
-  if (stages.length === 0) return <p className="text-muted-foreground">No stages yet.</p>;
-  return (
-    <Table className="w-fit">
-      <TableHeader>
-        <TableRow>
-          <TableHead>Stage</TableHead>
-          <TableHead>Days before</TableHead>
-          <TableHead>Shift</TableHead>
-          <TableHead>Note</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {stages.map((s, i) => (
-          <TableRow key={i}>
-            <TableCell>{STAGE_TYPE_NAMES[s.type]}</TableCell>
-            <TableCell className="tabular-nums">{s.daysBefore}</TableCell>
-            <TableCell>{s.shiftName}</TableCell>
-            <TableCell>{s.note}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
   );
 }

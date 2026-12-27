@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
+import { savePrepStages } from "@/server/production";
 import {
   createPrepWithRecipe,
   deactivatePrep,
@@ -14,7 +15,7 @@ import {
   setPrepYield,
 } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import { createWithRecipeForm, type RecipeResult, saveRecipeForm } from "../recipe-save";
+import { createWithRecipeForm, formStages, type RecipeResult, saveRecipeForm, saveWholeListForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -77,4 +78,9 @@ export async function savePrepRecipeAction(_prev: RecipeResult, form: FormData):
   return saveRecipeForm(form, "/preps", (ctx, id, lines) =>
     savePrepRecipe(ctx, id, { yieldQuantity: parseForm(recipeYield, form).yieldQuantity, lines }),
   );
+}
+
+/** Saves a Prep's whole stage list. */
+export async function savePrepStagesAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
+  return saveWholeListForm(form, "/preps", (ctx, id) => savePrepStages(ctx, id, { stages: formStages(form) }));
 }

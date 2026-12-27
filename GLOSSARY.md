@@ -79,12 +79,16 @@ A named part of the working day, such as Day or Night, with a start and end time
 _Avoid_: Session, roster slot
 
 **Stage**:
-One step in making a Product or a Prep, such as shaping croissants or baking them, timed as a number of days before (0–14) plus a Shift, with an optional note for the bench. A Product stage lands on the Production Plan on its Delivery Date minus its days before, in its Shift. A Product or Prep has one ordered list of stages; one without stages is planned nowhere.
+One step in making a Product or a Prep, such as shaping croissants or baking them, timed as a number of days before (0–14) plus a Shift, with an optional note for the bench. A Product stage lands on the Production Plan on its Delivery Date minus its days before, in its Shift. A Prep stage counts back from the earliest stage of the Product or Prep that uses it: that stage's work date minus its days before, in its Shift, repeated up the Recipe graph for nested Preps. A Product or Prep has one ordered list of stages; one without stages is planned nowhere.
 _Avoid_: Step, task, process
 
 **Stage type**:
-What a Stage is, from a fixed list: Mix, Laminate, Shape, Proof, Bake, Finish or Other. It decides the bench sheet the Stage lands on: Mix and Laminate on the mix sheet, Shape and Proof on the shape sheet, Bake and Finish on the bake sheet. A Product's Other stage goes on the bake sheet.
+What a Stage is, from a fixed list: Mix, Laminate, Shape, Proof, Bake, Finish or Other. It decides the bench sheet the Stage lands on: Mix and Laminate on the mix sheet, Shape and Proof on the shape sheet, Bake and Finish on the bake sheet. A Product's Other stage goes on the bake sheet, a Prep's on the mix sheet.
 _Avoid_: Stage kind, station
+
+**Bench sheets**:
+What each Shift does on a work date, on the Production Plan: the **mix sheet** (Preps: the exact quantity every Product and Prep using it needs, ≈ batches, and its Recipe scaled to that quantity), the **shape sheet** and the **bake sheet** (Products in pieces, with trays on the bake sheet). Each line names its Delivery Dates and is "final" or "includes Forecast".
+_Avoid_: Production list, job sheet
 
 **Pieces per tray**:
 How many pieces of a Product fit on one tray, so the bake sheet can show trays ("47 = 4 trays, last tray 11"). Optional.

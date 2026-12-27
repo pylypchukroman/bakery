@@ -2,7 +2,8 @@ import { sql } from "drizzle-orm";
 import { addDays } from "../dates";
 import { getDb } from "../db/client";
 import { listDemand, type DemandEntry } from "../demand";
-import { prep, order, orderLine, recipeLine, stockCount, stockCountLine, stockItem } from "../db/schema";
+import { order, orderLine, stockCount, stockCountLine, stockItem } from "../db/schema";
+import { recipeGraphWalk } from "../recipes";
 import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
 import { onOrderBetween, receivedSinceCount } from "./arrivals";
@@ -16,9 +17,9 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 // - up to the item's own last day ("until"): used today plus the Demand × Recipe of each Delivery
 //   Date from tomorrow to until, and held plus the open Purchase Orders expected from today to until.
 //
-// Recipes: a Product Recipe is per unit; a Prep Recipe is a batch, so each of its lines counts
-// line ÷ yield per kg, l or piece of Prep used (lines are stored in the Prep's yield unit). The sums
-// run in Postgres numeric. Dividing by a yield can give a repeating decimal, which Postgres carries
+// Recipes: walked by the recipes module's recipeGraphWalk, which the Production Plan shares. A Product
+// Recipe is per unit; a Prep Recipe is a batch, so each of its lines counts line ÷ yield per kg, l or
+// piece of Prep used (lines are stored in the Prep's yield unit). The sums run in Postgres numeric. Dividing by a yield can give a repeating decimal, which Postgres carries
 // to at least 16 significant digits; usage is given both exactly and rounded once to the unit's
 // display decimals. Whether the Stock Item is short is decided before rounding.
 
@@ -54,12 +55,6 @@ export type StockLevel = {
   shortAtUntil: boolean;
 };
 
-/**
- * Deepest Prep nesting followed. Saving a Recipe refuses cycles, so real Recipes never get near
- * this; it only stops a runaway query on corrupted data, where deeper lines would go uncharged.
- */
-const MAX_PREP_DEPTH = 32;
-
 /** Most days asked of Demand in one call (its own limit is larger). */
 const DEMAND_CHUNK_DAYS = 60;
 
@@ -90,22 +85,10 @@ export async function listStockLevels(
   )} end`;
 
   const rows = await getDb().execute<Row>(sql`
-    with recursive expand(product_id, prep_id, stock_item_id, factor, depth) as (
-      select ${recipeLine.productId}, ${recipeLine.componentPrepId}, ${recipeLine.componentStockItemId},
-             ${recipeLine.quantity}::numeric, 0
-      from ${recipeLine}
-      where ${recipeLine.organizationId} = ${org} and ${recipeLine.productId} is not null
-      union all
-      select e.product_id, ${recipeLine.componentPrepId}, ${recipeLine.componentStockItemId},
-             e.factor * ${recipeLine.quantity} / ${prep.yieldQuantity}, e.depth + 1
-      from expand e
-      join ${prep} on ${prep.id} = e.prep_id and ${prep.organizationId} = ${org}
-      join ${recipeLine} on ${recipeLine.prepId} = e.prep_id and ${recipeLine.organizationId} = ${org}
-      where e.depth < ${MAX_PREP_DEPTH}
-    ),
+    with recursive ${recipeGraphWalk(org)},
     per_unit as (
       select product_id, stock_item_id, sum(factor) as per_unit
-      from expand where stock_item_id is not null
+      from walk where stock_item_id is not null
       group by product_id, stock_item_id
     ),
     windows as (

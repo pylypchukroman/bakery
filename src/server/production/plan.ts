@@ -6,7 +6,10 @@ import { listDemand } from "../demand";
 import { ValidationError } from "../errors";
 import { getOrderCutoff, getOrganization } from "../organizations";
 import { requireRole, type RequestContext } from "../request-context";
+import { loadPrepGraph, prepLines, prepLookaheadDays, prepsWithoutStages, type PlannedPieces, type PrepPlanLine } from "./prep-plan";
 import { MAX_STAGE_DAYS_BEFORE, PRODUCTION_READ_ROLES, type StageType } from "./values";
+
+export type { PrepPlanLine, ScaledRecipeLine } from "./prep-plan";
 
 /** One Product stage's work on the plan: what to make, how many pieces, and for which Delivery Date. */
 export type ProductPlanLine = {
@@ -25,8 +28,8 @@ export type ProductPlanLine = {
   final: boolean;
 };
 
-/** A line on a bench sheet. Prep lines join Product lines on the mix sheet later. */
-export type PlanLine = ProductPlanLine;
+/** A line on a bench sheet: a Product stage's pieces, or a Prep stage's quantity and scaled Recipe. */
+export type PlanLine = ProductPlanLine | PrepPlanLine;
 
 /** One active Shift's bench sheets for the work date. */
 export type PlanShift = {
@@ -34,7 +37,7 @@ export type PlanShift = {
   name: string;
   startTime: string;
   endTime: string;
-  /** Mix and Laminate stages. */
+  /** Mix and Laminate stages (and a Prep's Other), Prep lines first. */
   mix: PlanLine[];
   /** Shape and Proof stages. */
   shape: PlanLine[];
@@ -42,8 +45,13 @@ export type PlanShift = {
   bake: PlanLine[];
 };
 
-/** Something the plan can't see: an active Product with Demand but no stages, planned nowhere. */
-export type PlanWarning = { kind: "product_without_stages"; productId: string; name: string };
+/**
+ * Something the plan can't see, so plans nowhere: an active Product with Demand but no stages, or
+ * an active Prep such a Product's Recipe needs that has no stages.
+ */
+export type PlanWarning =
+  | { kind: "product_without_stages"; productId: string; name: string }
+  | { kind: "prep_without_stages"; prepId: string; name: string };
 
 export type ProductionPlan = {
   workDate: string;
@@ -54,7 +62,7 @@ export type ProductionPlan = {
 
 type Sheet = "mix" | "shape" | "bake";
 
-/** Which bench sheet a stage type lands on. A Product's "Other" goes on the bake sheet. */
+/** Which bench sheet a Product stage type lands on. A Product's "Other" goes on the bake sheet. */
 const SHEET_OF: Record<StageType, Sheet> = {
   mix: "mix",
   laminate: "mix",
@@ -65,17 +73,27 @@ const SHEET_OF: Record<StageType, Sheet> = {
   other: "bake",
 };
 
+/** Which bench sheet a Prep stage type lands on: as for Products, but a Prep's "Other" goes on the mix sheet. */
+const PREP_SHEET_OF: Record<StageType, Sheet> = { ...SHEET_OF, other: "mix" };
+
+/**
+ * Most days ahead of the work date the plan looks at Demand for: enough for the longest chain of
+ * days before from a Product's Delivery Date down to a nested Prep, up to this.
+ */
+const MAX_LOOKAHEAD_DAYS = 60;
+
 /**
  * The Production Plan for a work date, calculated from today's data as it stands at `now`: for each
  * active Shift in Shift order, its mix, shape and bake sheets, plus warnings. A Product stage lands
- * on work date = Delivery Date − days before, in its Shift. Inactive Products and Shifts are left out.
+ * on work date = Delivery Date − days before, in its Shift; Prep stages count back from what uses
+ * them (prep-plan.ts). Inactive Products, Preps and Shifts are left out.
  */
 export async function getProductionPlan(ctx: RequestContext, workDate: string, now: Date = new Date()): Promise<ProductionPlan> {
   requireRole(ctx, ...PRODUCTION_READ_ROLES);
   if (!isRealDate(workDate)) throw new ValidationError("The work date must be a real date, yyyy-mm-dd.");
   const db = getDb();
   const org = ctx.organizationId;
-  const [shifts, stages, demand, { timezone }, cutoff, products] = await Promise.all([
+  const [shifts, stages, graph, { timezone }, cutoff, products] = await Promise.all([
     db
       .select({ shiftId: shift.id, name: shift.name, startTime: shift.startTime, endTime: shift.endTime })
       .from(shift)
@@ -96,7 +114,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .innerJoin(product, eq(product.id, stage.productId))
       .where(and(eq(stage.organizationId, org), eq(product.active, true)))
       .orderBy(asc(product.nameKey), asc(stage.position)),
-    listDemand(ctx, { from: workDate, to: addDays(workDate, MAX_STAGE_DAYS_BEFORE) }, now),
+    loadPrepGraph(db, org),
     getOrganization(ctx),
     getOrderCutoff(ctx),
     db
@@ -106,6 +124,10 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .orderBy(asc(product.nameKey)),
   ]);
   const wallClock = nowIn(timezone, now);
+  const productLeadDays = new Map<string, number>();
+  for (const s of stages) productLeadDays.set(s.productId, Math.max(productLeadDays.get(s.productId) ?? 0, s.daysBefore));
+  const lookahead = Math.min(MAX_LOOKAHEAD_DAYS, Math.max(MAX_STAGE_DAYS_BEFORE, prepLookaheadDays(graph, productLeadDays)));
+  const demand = await listDemand(ctx, { from: workDate, to: addDays(workDate, lookahead) }, now);
 
   const demandOf = new Map(demand.map((d) => [`${d.productId}|${d.deliveryDate}`, d.quantity]));
   const plan: PlanShift[] = shifts.map((s) => ({
@@ -117,6 +139,18 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
     bake: [],
   }));
   const byShift = new Map(plan.map((s) => [s.shiftId, s]));
+  // Prep lines first on each sheet, then the Product lines.
+  const bufferOf = new Map(stages.map((s) => [s.productId, s.bufferPercent]));
+  const planned: PlannedPieces[] = demand.flatMap((d) => {
+    const leadDays = productLeadDays.get(d.productId);
+    const bufferPercent = bufferOf.get(d.productId);
+    if (leadDays === undefined || bufferPercent === undefined || d.quantity <= 0) return [];
+    const final = hasPassed(d.deliveryDate, cutoff, wallClock);
+    return [{ productId: d.productId, deliveryDate: d.deliveryDate, pieces: withBuffer(d.quantity, bufferPercent), leadDays, final }];
+  });
+  for (const { shiftId, line } of prepLines(graph, planned, workDate, new Set(byShift.keys()))) {
+    byShift.get(shiftId)?.[PREP_SHEET_OF[line.stageType]].push(line);
+  }
   for (const s of stages) {
     const sheets = byShift.get(s.shiftId);
     if (!sheets) continue; // an inactive Shift
@@ -138,10 +172,14 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
   }
 
   const staged = new Set(stages.map((s) => s.productId));
-  const withDemand = new Set(demand.map((d) => d.productId));
-  const warnings: PlanWarning[] = products
-    .filter((p) => withDemand.has(p.productId) && !staged.has(p.productId))
-    .map((p) => ({ kind: "product_without_stages", ...p }));
+  const active = new Set(products.map((p) => p.productId));
+  const withDemand = new Set(demand.filter((d) => d.quantity > 0 && active.has(d.productId)).map((d) => d.productId));
+  const warnings: PlanWarning[] = [
+    ...products
+      .filter((p) => withDemand.has(p.productId) && !staged.has(p.productId))
+      .map((p) => ({ kind: "product_without_stages" as const, ...p })),
+    ...prepsWithoutStages(graph, withDemand).map((p) => ({ kind: "prep_without_stages" as const, ...p })),
+  ];
   return { workDate, shifts: plan, warnings };
 }
 

@@ -26,3 +26,4 @@ export {
 } from "./values";
 export { assertNotInRecipes, namesOfUsers, type RecipeUsers, whereUsed } from "./where-used";
 export { listRecipeComponents } from "./recipe-lines";
+export { recipeGraphWalk } from "./graph-walk";

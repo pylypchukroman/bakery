@@ -3,7 +3,8 @@ import { createProduct, deactivateProduct } from "../catalog";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { createShift, deactivateShift, getProductStages, saveProductStages } from ".";
+import { createPrep, deactivatePrep } from "../recipes";
+import { createShift, deactivateShift, getPrepStages, getProductStages, savePrepStages, saveProductStages } from ".";
 
 async function bakery(slug = "bakery-a"): Promise<RequestContext> {
   const org = await createOrganizationWithAdmin({
@@ -62,6 +63,30 @@ describe("production: a Product's stages", () => {
   });
 });
 
+describe("production: a Prep's stages", () => {
+  it("the whole ordered stage list is saved in one write and read back in that order", async () => {
+    const { admin, day, night } = await croissantBakery();
+    const dough = await createPrep(admin, { name: "Croissant dough", type: "dough", yieldQuantity: "2.4", yieldUnit: "kg" });
+    expect(await getPrepStages(admin, dough.id)).toEqual([]);
+
+    const saved = await savePrepStages(admin, dough.id, {
+      stages: [
+        { type: "mix", daysBefore: 2, shiftId: night.id, note: "" },
+        { type: "laminate", daysBefore: 1, shiftId: day.id, note: " three single folds " },
+      ],
+    });
+    const expected = [
+      { type: "mix", daysBefore: 2, shiftId: night.id, shiftName: "Night", note: null },
+      { type: "laminate", daysBefore: 1, shiftId: day.id, shiftName: "Day", note: "three single folds" },
+    ];
+    expect(saved).toEqual(expected);
+    expect(await getPrepStages(admin, dough.id)).toEqual(expected);
+
+    await savePrepStages(admin, dough.id, { stages: [] });
+    expect(await getPrepStages(admin, dough.id)).toEqual([]);
+  });
+});
+
 describe("production: stage refusals", () => {
   it("refuses a bad type, days before out of range, an inactive Shift or no Shift, listing each, and saves nothing", async () => {
     const { admin, day, night, croissant } = await croissantBakery();
@@ -106,6 +131,52 @@ describe("production: stage refusals", () => {
       saveProductStages(admin, loaf.id, { stages: [{ type: "bake", daysBefore: 0, shiftId: day.id, note: "" }] }),
     ).rejects.toThrow(new ValidationError("Stage 1: Day is inactive; choose an active Shift."));
     expect(await getProductStages(admin, loaf.id)).toEqual([]);
+  });
+});
+
+describe("production: Prep stage refusals and access", () => {
+  it("refuses a Prep's bad stages, listing each, and saves nothing", async () => {
+    const { admin, day, night } = await croissantBakery();
+    const dough = await createPrep(admin, { name: "Croissant dough", type: "dough", yieldQuantity: "2.4", yieldUnit: "kg" });
+    await savePrepStages(admin, dough.id, { stages: [{ type: "laminate", daysBefore: 1, shiftId: day.id, note: "" }] });
+    await deactivateShift(admin, night.id);
+
+    const attempt = savePrepStages(admin, dough.id, {
+      stages: [
+        { type: "knead", daysBefore: 1, shiftId: day.id, note: "" },
+        { type: "mix", daysBefore: 15, shiftId: night.id, note: "" },
+      ],
+    });
+    await expect(attempt).rejects.toMatchObject({
+      problems: [
+        "Stage 1: choose a stage type.",
+        "Stage 2: days before is a whole number from 0 to 14.",
+        "Stage 2: Night is inactive; choose an active Shift.",
+      ],
+    });
+    expect(await getPrepStages(admin, dough.id)).toEqual([
+      { type: "laminate", daysBefore: 1, shiftId: day.id, shiftName: "Day", note: null },
+    ]);
+  });
+
+  it("baker reads a Prep's stages but can't save them; another Organization's Preps and Shifts read as not found", async () => {
+    const a = await croissantBakery("bakery-a");
+    const b = await croissantBakery("bakery-b");
+    const aDough = await createPrep(a.admin, { name: "Dough", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+    const bDough = await createPrep(b.admin, { name: "Dough", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+    await savePrepStages(a.admin, aDough.id, { stages: [{ type: "mix", daysBefore: 0, shiftId: a.day.id, note: "" }] });
+
+    const baker: RequestContext = { ...a.admin, role: "baker" };
+    expect(await getPrepStages(baker, aDough.id)).toHaveLength(1);
+    await expect(savePrepStages(baker, aDough.id, { stages: [] })).rejects.toThrow(ForbiddenError);
+
+    await expect(getPrepStages(b.admin, aDough.id)).rejects.toThrow(new NotFoundError("Prep"));
+    await expect(savePrepStages(b.admin, aDough.id, { stages: [] })).rejects.toThrow(new NotFoundError("Prep"));
+    await expect(
+      savePrepStages(b.admin, bDough.id, { stages: [{ type: "mix", daysBefore: 0, shiftId: a.day.id, note: "" }] }),
+    ).rejects.toThrow(new NotFoundError("Shift"));
+    expect(await getPrepStages(a.admin, aDough.id)).toHaveLength(1);
+    expect(await getPrepStages(b.admin, bDough.id)).toEqual([]);
   });
 });
 
@@ -154,6 +225,32 @@ describe("production: the Shift guard", () => {
 
     await saveProductStages(admin, croissant.id, { stages: [{ type: "bake", daysBefore: 0, shiftId: day.id, note: "" }] });
     await saveProductStages(admin, pain.id, { stages: [] });
+    expect(await deactivateShift(admin, night.id)).toMatchObject({ name: "Night", active: false });
+  });
+
+  it("names the active Preps whose stages use the Shift too, with the Products, by name; inactive Preps don't hold it", async () => {
+    const { admin, day, night, croissant } = await croissantBakery();
+    await saveProductStages(admin, croissant.id, { stages: [{ type: "bake", daysBefore: 0, shiftId: night.id, note: "" }] });
+    const levain = await createPrep(admin, { name: "Levain", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+    const brioche = await createPrep(admin, { name: "Brioche dough", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+    const old = await createPrep(admin, { name: "Old dough", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+    for (const p of [levain, brioche, old]) {
+      await savePrepStages(admin, p.id, { stages: [{ type: "mix", daysBefore: 0, shiftId: night.id, note: "" }] });
+    }
+    await deactivatePrep(admin, old.id);
+
+    await expect(deactivateShift(admin, night.id)).rejects.toThrow(
+      new ValidationError(
+        "Night is used by the stages of Brioche dough, Croissant and Levain. Move those stages to another Shift first.",
+      ),
+    );
+
+    await saveProductStages(admin, croissant.id, { stages: [] });
+    await savePrepStages(admin, brioche.id, { stages: [{ type: "mix", daysBefore: 0, shiftId: day.id, note: "" }] });
+    await expect(deactivateShift(admin, night.id)).rejects.toThrow(
+      new ValidationError("Night is used by the stages of Levain. Move those stages to another Shift first."),
+    );
+    await savePrepStages(admin, levain.id, { stages: [] });
     expect(await deactivateShift(admin, night.id)).toMatchObject({ name: "Night", active: false });
   });
 });
