@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { cleanName, isUniqueViolation, nameKey } from "../catalog/names";
-import { getDb } from "../db/client";
+import { getDb, type Queryable } from "../db/client";
 import { shift } from "../db/schema";
 import { isTimeOfDay } from "../dates";
 import { NotFoundError, ValidationError } from "../errors";
 import { requireRole, type RequestContext } from "../request-context";
+import { assertShiftUnused } from "./stages";
 import { PRODUCTION_READ_ROLES } from "./values";
 
 export type Shift = {
@@ -119,10 +120,18 @@ export async function reorderShifts(ctx: RequestContext, ids: string[]): Promise
   return listShifts(ctx);
 }
 
-/** An inactive Shift keeps its name, times and place in Shift order. */
+/**
+ * An inactive Shift keeps its name, times and place in Shift order. Refused while active
+ * Products' stages use it, naming them.
+ */
 export async function deactivateShift(ctx: RequestContext, id: string): Promise<Shift> {
   requireRole(ctx, "org_admin");
-  return update(ctx, id, { active: false });
+  return getDb().transaction(async (tx) => {
+    const [target] = await tx.select({ id: shift.id, name: shift.name }).from(shift).where(own(ctx, id));
+    if (!target) throw new NotFoundError("Shift");
+    await assertShiftUnused(tx, ctx, target);
+    return update(ctx, id, { active: false }, tx);
+  });
 }
 
 export async function reactivateShift(ctx: RequestContext, id: string): Promise<Shift> {
@@ -135,8 +144,8 @@ function own(ctx: RequestContext, id: string) {
   return and(eq(shift.id, id), eq(shift.organizationId, ctx.organizationId));
 }
 
-async function update(ctx: RequestContext, id: string, values: Partial<typeof shift.$inferInsert>) {
-  const [row] = await getDb()
+async function update(ctx: RequestContext, id: string, values: Partial<typeof shift.$inferInsert>, db: Queryable = getDb()) {
+  const [row] = await db
     .update(shift)
     .set({ ...values, updatedAt: new Date() })
     .where(own(ctx, id))

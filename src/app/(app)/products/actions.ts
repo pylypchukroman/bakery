@@ -5,9 +5,10 @@ import { z } from "zod";
 import { deactivateProduct, deleteProduct, reactivateProduct, removeProductAlias, renameProduct } from "@/server/catalog";
 import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
+import { saveProductStages, setProductionSettings } from "@/server/production";
 import { createProductWithRecipe, saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import { createWithRecipeForm, type RecipeResult, saveRecipeForm } from "../recipe-save";
+import { createWithRecipeForm, type RecipeResult, saveRecipeForm, saveWholeListForm } from "../recipe-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -62,4 +63,44 @@ export async function removeProductAliasAction(_prev: ActionResult, form: FormDa
 /** Saves every line of a Product's Recipe. */
 export async function saveProductRecipeAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
   return saveRecipeForm(form, "/products", (ctx, id, lines) => saveProductRecipe(ctx, id, { lines }));
+}
+
+const stagesForm = z.object({
+  id: z.string(),
+  type: z.array(z.string()),
+  daysBefore: z.array(z.string()),
+  shiftId: z.array(z.string()),
+  note: z.array(z.string()),
+});
+
+/** A whole number typed in a form; NaN when blank, so the domain refuses it rather than reading 0. */
+function formNumber(text: string): number {
+  return text.trim() === "" ? Number.NaN : Number(text);
+}
+
+/** Saves a Product's whole stage list: each stage's `type`, `daysBefore`, `shiftId` and `note`, paired by position. */
+export async function saveProductStagesAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
+  return saveWholeListForm(form, "/products", (ctx, id) => {
+    const { type, daysBefore, shiftId, note } = parseForm(stagesForm, form);
+    const stages = type.map((t, i) => ({
+      type: t,
+      daysBefore: formNumber(daysBefore[i] ?? ""),
+      shiftId: shiftId[i] ?? "",
+      note: note[i] ?? "",
+    }));
+    return saveProductStages(ctx, id, { stages });
+  });
+}
+
+const settingsForm = z.object({ id: z.string(), productionBufferPercent: z.string(), piecesPerTray: z.string() });
+
+/** Sets a Product's Production Buffer % and pieces per tray (blank: none). */
+export async function setProductionSettingsAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => {
+    const { id, productionBufferPercent, piecesPerTray } = parseForm(settingsForm, form);
+    return setProductionSettings(ctx, id, {
+      productionBufferPercent,
+      piecesPerTray: piecesPerTray.trim() === "" ? null : formNumber(piecesPerTray),
+    });
+  });
 }

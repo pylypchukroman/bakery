@@ -17,6 +17,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { STAGE_TYPES } from "../production/values";
 import { PREP_TYPES } from "../recipes/values";
 import { STOCK_ITEM_KINDS, STOCK_UNITS } from "../stock/values";
 
@@ -152,10 +153,20 @@ export const product = pgTable(
     name: text("name").notNull(),
     nameKey: text("name_key").notNull(),
     active: boolean("active").notNull().default(true),
+    /** Production: the Production Buffer, a percentage of Demand made on top of it (0–100, one decimal). */
+    productionBufferPercent: numeric("production_buffer_percent", { precision: 4, scale: 1 }).notNull().default("0"),
+    /** Production: how many pieces fit on one tray, for the bake sheet; null when not set. */
+    piecesPerTray: integer("pieces_per_tray"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("product_organization_name_key_uq").on(t.organizationId, t.nameKey)],
+  (t) => [
+    uniqueIndex("product_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    check("product_production_buffer_range", sql`${t.productionBufferPercent} between 0 and 100`),
+    check("product_pieces_per_tray_positive", sql`${t.piecesPerTray} > 0`),
+    // The target of composite foreign keys that keep a reference inside the Organization.
+    unique("product_id_organization_uq").on(t.id, t.organizationId),
+  ],
 );
 
 /** Stock: whether a Stock Item goes into the food or holds or labels a Product. */
@@ -227,6 +238,7 @@ export const prep = pgTable(
   (t) => [
     uniqueIndex("prep_organization_name_key_uq").on(t.organizationId, t.nameKey),
     check("prep_yield_positive", sql`${t.yieldQuantity} > 0`),
+    unique("prep_id_organization_uq").on(t.id, t.organizationId),
   ],
 );
 
@@ -593,5 +605,47 @@ export const shift = pgTable(
     uniqueIndex("shift_organization_name_key_uq").on(t.organizationId, t.nameKey),
     check("shift_start_differs_from_end", sql`${t.startTime} <> ${t.endTime}`),
     unique("shift_id_organization_uq").on(t.id, t.organizationId),
+  ],
+);
+
+/** Production: what a stage is, which decides its bench sheet. */
+export const stageType = pgEnum("stage_type", STAGE_TYPES);
+
+/**
+ * Production: one step of making a Product or a Prep (the owner, exactly one of them, as for
+ * Recipe lines), timed as `daysBefore` plus a Shift. A Product stage's work date is its Delivery
+ * Date minus `daysBefore`. `position` keeps the order of the owner's stage list. Deleting the
+ * owner deletes its stages; a Shift with stages can't be deleted.
+ */
+export const stage = pgTable(
+  "stage",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    productId: text("product_id"),
+    prepId: text("prep_id"),
+    type: stageType("type").notNull(),
+    daysBefore: integer("days_before").notNull(),
+    shiftId: text("shift_id").notNull(),
+    note: text("note"),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "stage_product_fk",
+      columns: [t.productId, t.organizationId], foreignColumns: [product.id, product.organizationId] }).onDelete("cascade"),
+    foreignKey({
+      name: "stage_prep_fk",
+      columns: [t.prepId, t.organizationId], foreignColumns: [prep.id, prep.organizationId] }).onDelete("cascade"),
+    foreignKey({
+      name: "stage_shift_fk",
+      columns: [t.shiftId, t.organizationId], foreignColumns: [shift.id, shift.organizationId] }),
+    check("stage_one_owner", sql`num_nonnulls(${t.productId}, ${t.prepId}) = 1`),
+    check("stage_days_before_range", sql`${t.daysBefore} between 0 and 14`),
+    index("stage_product_idx").on(t.productId),
+    index("stage_prep_idx").on(t.prepId),
+    index("stage_shift_idx").on(t.shiftId),
   ],
 );

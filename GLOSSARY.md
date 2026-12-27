@@ -78,6 +78,18 @@ _Avoid_: Overage, safety margin, Safety Stock
 A named part of the working day, such as Day or Night, with a start and end time in the Organization's timezone; the Production Plan schedules work into Shifts, in the order the bakery sets. A Shift that crosses midnight (22:00–06:00) belongs to the date it starts on, so "Monday Night" is the night starting Monday.
 _Avoid_: Session, roster slot
 
+**Stage**:
+One step in making a Product or a Prep, such as shaping croissants or baking them, timed as a number of days before (0–14) plus a Shift, with an optional note for the bench. A Product stage lands on the Production Plan on its Delivery Date minus its days before, in its Shift. A Product or Prep has one ordered list of stages; one without stages is planned nowhere.
+_Avoid_: Step, task, process
+
+**Stage type**:
+What a Stage is, from a fixed list: Mix, Laminate, Shape, Proof, Bake, Finish or Other. It decides the bench sheet the Stage lands on: Mix and Laminate on the mix sheet, Shape and Proof on the shape sheet, Bake and Finish on the bake sheet. A Product's Other stage goes on the bake sheet.
+_Avoid_: Stage kind, station
+
+**Pieces per tray**:
+How many pieces of a Product fit on one tray, so the bake sheet can show trays ("47 = 4 trays, last tray 11"). Optional.
+_Avoid_: Tray size, batch size
+
 **Production Plan**:
 The work the bakery must do on each work date and shift so that Products are ready for their Delivery Dates.
 _Avoid_: Bake list, production report

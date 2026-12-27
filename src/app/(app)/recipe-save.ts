@@ -41,10 +41,23 @@ export async function saveRecipeForm(
   revalidate: string,
   save: (ctx: RequestContext, ownerId: string, lines: RecipeLineInput[]) => Promise<unknown>,
 ): Promise<RecipeResult> {
+  return saveWholeListForm(form, revalidate, (ctx, id) => save(ctx, id, formLines(form)));
+}
+
+/**
+ * The body of any whole-list save action (a Recipe's lines, a stage list): reads the owner's
+ * `id`, and `save` reads its own fields. A refusal comes back as its list of problems; on
+ * success `revalidate` (a layout path) is revalidated.
+ */
+export async function saveWholeListForm(
+  form: FormData,
+  revalidate: string,
+  save: (ctx: RequestContext, ownerId: string) => Promise<unknown>,
+): Promise<RecipeResult> {
   const ctx = await requirePageContext();
   try {
     const { id } = parseForm(recipeForm.pick({ id: true }), form);
-    await save(ctx, id, formLines(form));
+    await save(ctx, id);
   } catch (error) {
     return problemsOf(error);
   }
