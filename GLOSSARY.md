@@ -86,16 +86,12 @@ _Avoid_: Step, task, process
 What a Stage is, from a fixed list: Mix, Laminate, Shape, Proof, Bake, Finish or Other. It decides the bench sheet the Stage lands on: Mix and Laminate on the mix sheet, Shape and Proof on the shape sheet, Bake and Finish on the bake sheet. A Product's Other stage goes on the bake sheet, a Prep's on the mix sheet.
 _Avoid_: Stage kind, station
 
-**Bench sheets**:
-What each Shift does on a work date, on the Production Plan: the **mix sheet** (Preps: the exact quantity every Product and Prep using it needs, ≈ batches, and its Recipe scaled to that quantity), the **shape sheet** and the **bake sheet** (Products in pieces, with trays on the bake sheet). Each line names its Delivery Dates and is "final" or "includes Forecast".
-_Avoid_: Production list, job sheet
-
 **Pieces per tray**:
 How many pieces of a Product fit on one tray, so the bake sheet can show trays ("47 = 4 trays, last tray 11"). Optional.
 _Avoid_: Tray size, batch size
 
 **Bench sheets**:
-The printable lists one Shift works from on one work date, read off the Production Plan: the mix sheet (Preps to mix or laminate, with their scaled Recipes), the shape sheet (Products to shape or proof, in pieces) and the bake sheet (Products to bake or finish, in pieces and trays). A Shift's bench sheets print together, headed with the work date and Shift name.
+The printable lists one Shift works from on one work date, read off the Production Plan: the mix sheet (Preps to mix or laminate: the exact quantity every Product and Prep using one needs, ≈ batches, and its Recipe scaled to that quantity), the shape sheet (Products to shape or proof, in pieces) and the bake sheet (Products to bake or finish, in pieces and trays). Each line names its Delivery Dates and is "final" or "includes Forecast". A Shift's bench sheets print together, headed with the work date and Shift name.
 _Avoid_: Production sheets, worksheets, tickets
 
 **Production Plan**:
