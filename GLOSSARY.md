@@ -74,6 +74,10 @@ _Avoid_: Formula, BOM
 The extra units of a Product made beyond Demand to cover waste, retail and staff.
 _Avoid_: Overage, safety margin, Safety Stock
 
+**Shift**:
+A named part of the working day, such as Day or Night, with a start and end time in the Organization's timezone; the Production Plan schedules work into Shifts, in the order the bakery sets. A Shift that crosses midnight (22:00–06:00) belongs to the date it starts on, so "Monday Night" is the night starting Monday.
+_Avoid_: Session, roster slot
+
 **Production Plan**:
 The work the bakery must do on each work date and shift so that Products are ready for their Delivery Dates.
 _Avoid_: Bake list, production report

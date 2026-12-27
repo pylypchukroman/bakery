@@ -566,3 +566,32 @@ export const purchaseOrderLine = pgTable(
     check("purchase_order_line_received_not_negative", sql`${t.receivedQuantity} >= 0`),
   ],
 );
+
+/**
+ * Production: a part of the working day the Production Plan schedules work into, such as Day or
+ * Night, with a start and end time of day in the Organization's timezone. A Shift may cross
+ * midnight (22:00–06:00); it belongs to the date it starts on. `sortOrder` is the Shift order the
+ * plan and the sheets follow. `nameKey` as for Suppliers.
+ */
+export const shift = pgTable(
+  "shift",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    startTime: time("start_time").notNull(),
+    endTime: time("end_time").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("shift_organization_name_key_uq").on(t.organizationId, t.nameKey),
+    check("shift_start_differs_from_end", sql`${t.startTime} <> ${t.endTime}`),
+    unique("shift_id_organization_uq").on(t.id, t.organizationId),
+  ],
+);
