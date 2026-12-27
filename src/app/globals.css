@@ -190,4 +190,27 @@
   a {
     text-decoration: none !important;
   }
+  /* Bench sheets: a Shift's Print button marks its section, and every other Shift stays off the paper. */
+  html[data-print-one-shift] [data-shift-sheets]:not([data-printing]) {
+    display: none !important;
+  }
+  /* Printing every Shift at once (the browser's own Print), each Shift starts a new page. */
+  html:not([data-print-one-shift]) [data-shift-sheets] ~ [data-shift-sheets] {
+    break-before: page;
+  }
+  /* Each sheet (whatever its kind) moves whole to the next page when it doesn't fit; one too long for any page
+     breaks between rows, with its header row repeated. */
+  [data-shift-sheets] > * {
+    break-inside: avoid;
+  }
+  [data-shift-sheets] h2,
+  [data-shift-sheets] h3 {
+    break-after: avoid;
+  }
+  [data-shift-sheets] tr {
+    break-inside: avoid;
+  }
+  [data-shift-sheets] thead {
+    display: table-header-group;
+  }
 }

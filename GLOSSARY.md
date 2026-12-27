@@ -90,6 +90,10 @@ _Avoid_: Stage kind, station
 How many pieces of a Product fit on one tray, so the bake sheet can show trays ("47 = 4 trays, last tray 11"). Optional.
 _Avoid_: Tray size, batch size
 
+**Bench sheets**:
+The printable lists one Shift works from on one work date, read off the Production Plan: the mix sheet (Preps to mix or laminate, with their scaled Recipes), the shape sheet (Products to shape or proof, in pieces) and the bake sheet (Products to bake or finish, in pieces and trays). A Shift's bench sheets print together, headed with the work date and Shift name.
+_Avoid_: Production sheets, worksheets, tickets
+
 **Production Plan**:
 The work the bakery must do on each work date and shift so that Products are ready for their Delivery Dates.
 _Avoid_: Bake list, production report

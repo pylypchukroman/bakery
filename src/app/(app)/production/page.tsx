@@ -11,6 +11,7 @@ import { requirePageContext } from "@/server/page-context";
 import { getProductionPlan, STAGE_TYPE_NAMES, type PlanLine, type PlanShift } from "@/server/production";
 import { param } from "../orders/dates";
 import { dayLabel, fullDate } from "../orders/inbox";
+import { PrintShiftButton } from "./print-shift-button";
 
 /** The Production Plan for one work date (`?date=`, today by default): each active Shift's bench sheets. */
 export default async function ProductionPage({ searchParams }: PageProps<"/production">) {
@@ -22,7 +23,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
 
   return (
     <>
-      <h1>Production</h1>
+      <h1 data-print="hide">Production</h1>
       <div data-print="hide" className="flex flex-wrap items-end gap-3">
         <nav aria-label="Work date" className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
@@ -52,14 +53,14 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
           </Button>
         </form>
       </div>
-      <h2>{fullDate(date)}</h2>
-      <p className="text-muted-foreground">
+      <h2 data-print="hide">{fullDate(date)}</h2>
+      <p data-print="hide" className="text-muted-foreground">
         Calculated from today&apos;s Orders, Forecast and setup{date < today ? ", so a past date isn't a record of what was made" : ""}.
         Pieces are Demand plus the Production Buffer, rounded up. A line is final once the Order Cutoff has passed
         for every Delivery Date behind it.
       </p>
       {plan.warnings.length > 0 && (
-        <div role="status" className="flex flex-col gap-1">
+        <div role="status" data-print="hide" className="flex flex-col gap-1">
           {plan.warnings.map((w) => (
             <StatusText key={w.productId} tone="warning">
               {w.name} has Demand but no stages, so the plan makes it nowhere.
@@ -72,18 +73,26 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
           No active Shift yet. <Link href="/settings">Add a Shift in Settings</Link>.
         </p>
       ) : (
-        plan.shifts.map((shift) => <ShiftSheets key={shift.shiftId} shift={shift} />)
+        plan.shifts.map((shift) => <ShiftSheets key={shift.shiftId} date={date} shift={shift} />)
       )}
     </>
   );
 }
 
-function ShiftSheets({ shift }: { shift: PlanShift }) {
+/**
+ * One Shift's bench sheets. On paper each Shift is headed with the work date and its name; the Print button
+ * prints this section alone (see the print styles in globals.css, which apply to every sheet in it).
+ */
+function ShiftSheets({ date, shift }: { date: string; shift: PlanShift }) {
   return (
-    <section aria-label={`${shift.name} Shift`} className="flex flex-col gap-3">
-      <h2>
-        {shift.name} <span className="text-muted-foreground tabular-nums">{shift.startTime}–{shift.endTime}</span>
-      </h2>
+    <section aria-label={`${shift.name} Shift`} data-shift-sheets className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2>
+          <span className="hidden print:inline">{fullDate(date)} · </span>
+          {shift.name} <span className="text-muted-foreground tabular-nums">{shift.startTime}–{shift.endTime}</span>
+        </h2>
+        <PrintShiftButton shiftName={shift.name} />
+      </div>
       {shift.mix.length > 0 && <Sheet title="Mix sheet" lines={shift.mix} />}
       <Sheet title="Shape sheet" lines={shift.shape} />
       <Sheet title="Bake sheet" lines={shift.bake} />
