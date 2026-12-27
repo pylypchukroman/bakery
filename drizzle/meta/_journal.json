@@ -78,6 +78,34 @@
       "when": 1798242262045,
       "tag": "0010_preps",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798326898930,
+      "tag": "0011_suppliers",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798327308169,
+      "tag": "0012_order_cutoff",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798327420470,
+      "tag": "0013_stock_item_purchasing",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798327490650,
+      "tag": "0014_purchase_orders",
+      "breakpoints": true
     }
   ]
 }

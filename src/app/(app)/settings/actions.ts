@@ -11,6 +11,7 @@ import {
   inviteMember,
   removeMember,
   ROLES,
+  updateOrderCutoff,
   updateTimezone,
 } from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
@@ -28,6 +29,10 @@ async function run(work: () => Promise<FormResult>): Promise<FormResult> {
 
 const role = z.enum(ROLES, { error: `Role must be one of ${ROLES.join(", ")}.` });
 const timezoneFields = z.object({ timezone: z.string() });
+const cutoffFields = z.object({
+  daysBefore: z.coerce.number({ error: "Days before must be a number." }),
+  time: z.string(),
+});
 const inviteFields = z.object({ email: z.string(), role });
 const invitationFields = z.object({ invitationId: z.string() });
 const memberFields = z.object({ memberId: z.string() });
@@ -38,6 +43,14 @@ export async function updateTimezoneAction(_prev: FormResult, form: FormData): P
   return run(async () => {
     await updateTimezone(ctx, parseForm(timezoneFields, form).timezone);
     return { notice: "Timezone saved." };
+  });
+}
+
+export async function updateOrderCutoffAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  return run(async () => {
+    await updateOrderCutoff(ctx, parseForm(cutoffFields, form));
+    return { notice: "Order Cutoff saved." };
   });
 }
 

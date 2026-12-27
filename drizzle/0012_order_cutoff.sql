@@ -1,0 +1,3 @@
+ALTER TABLE "organization_settings" ADD COLUMN "order_cutoff_days_before" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "organization_settings" ADD COLUMN "order_cutoff_time" time DEFAULT '14:00' NOT NULL;--> statement-breakpoint
+ALTER TABLE "organization_settings" ADD CONSTRAINT "organization_settings_order_cutoff_days_range" CHECK ("organization_settings"."order_cutoff_days_before" between 0 and 30);

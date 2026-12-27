@@ -5,13 +5,14 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { getOrganization, listInvitations, listMembers, ROLES } from "@/server/organizations";
+import { getOrderCutoff, getOrganization, listInvitations, listMembers, MAX_CUTOFF_DAYS, ROLES } from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
 import {
   cancelInvitationAction,
   changeMemberRoleAction,
   inviteMemberAction,
   removeMemberAction,
+  updateOrderCutoffAction,
   updateTimezoneAction,
 } from "./actions";
 import { invitationLink } from "./invitation-link";
@@ -23,8 +24,9 @@ export default async function SettingsPage() {
   if (ctx.role !== "org_admin") {
     return <p>Only an org admin can change settings and staff.</p>;
   }
-  const [organization, members, invitations, requestHeaders] = await Promise.all([
+  const [organization, cutoff, members, invitations, requestHeaders] = await Promise.all([
     getOrganization(ctx),
+    getOrderCutoff(ctx),
     listMembers(ctx),
     listInvitations(ctx),
     headers(),
@@ -49,6 +51,34 @@ export default async function SettingsPage() {
               ))}
             </NativeSelect>
             <Button type="submit">Save timezone</Button>
+          </ActionForm>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2>Order Cutoff</h2>
+          <p className="text-muted-foreground">
+            Orders for a Delivery Date are final from this moment, in the timezone above. Until then, Demand is the larger of the
+            Orders and the Forecast.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <ActionForm action={updateOrderCutoffAction} className={row}>
+            <Input
+              name="daysBefore"
+              type="number"
+              min={0}
+              max={MAX_CUTOFF_DAYS}
+              step={1}
+              required
+              defaultValue={cutoff.daysBefore}
+              aria-label="Days before the Delivery Date"
+              className="w-20"
+            />
+            <span>days before the Delivery Date, at</span>
+            <Input name="time" type="time" required defaultValue={cutoff.time} aria-label="Time" className="w-32" />
+            <Button type="submit">Save cutoff</Button>
           </ActionForm>
         </CardContent>
       </Card>

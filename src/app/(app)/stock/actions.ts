@@ -11,6 +11,7 @@ import {
   reactivateStockItem,
   renameStockItem,
   setStockItemKind,
+  setStockItemPurchasing,
 } from "@/server/stock";
 
 /** null on success, otherwise a message to show next to the form. */
@@ -32,6 +33,12 @@ async function run(operation: (ctx: RequestContext) => Promise<unknown>): Promis
 const created = z.object({ name: z.string(), kind: z.string(), unit: z.string() });
 const renamed = z.object({ id: z.string(), name: z.string() });
 const kindSet = z.object({ id: z.string(), kind: z.string() });
+const purchasing = z.object({
+  id: z.string(),
+  supplierId: z.string(),
+  packSize: z.string(),
+  safetyStock: z.string(),
+});
 const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
 
 export async function createStockItemAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
@@ -56,5 +63,17 @@ export async function setStockItemActiveAction(_prev: ActionResult, form: FormDa
   return run((ctx) => {
     const { id, active } = parseForm(activeFlag, form);
     return active === "true" ? reactivateStockItem(ctx, id) : deactivateStockItem(ctx, id);
+  });
+}
+
+/** An empty Supplier or pack size means none. */
+export async function setStockItemPurchasingAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => {
+    const { id, supplierId, packSize, safetyStock } = parseForm(purchasing, form);
+    return setStockItemPurchasing(ctx, id, {
+      supplierId: supplierId || null,
+      packSize: packSize.trim() || null,
+      safetyStock,
+    });
   });
 }

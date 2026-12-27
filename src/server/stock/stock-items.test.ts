@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
+import { createSupplier, deactivateSupplier } from "../purchasing";
 import { createPrep, savePrepRecipe } from "../recipes";
 import type { RequestContext } from "../request-context";
 import {
@@ -11,6 +12,7 @@ import {
   reactivateStockItem,
   renameStockItem,
   setStockItemKind,
+  setStockItemPurchasing,
 } from ".";
 
 async function bakery(): Promise<RequestContext> {
@@ -161,5 +163,124 @@ describe("stock: deactivating a Stock Item used in a Recipe", () => {
     );
     await savePrepRecipe(admin, brioche.id, { yieldQuantity: "2", lines: [] });
     expect(await deactivateStockItem(admin, butter.id)).toMatchObject({ name: "Butter", active: false });
+  });
+});
+
+describe("stock: Stock Item purchasing settings", () => {
+  it("a new Stock Item has no Supplier, no pack size and a Safety Stock of 0; the settings are saved and read back", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const mill = await createSupplier(admin, { name: "Mill Co" });
+    expect(flour).toMatchObject({ supplierId: null, supplierName: null, packSize: null, safetyStock: "0" });
+
+    await setStockItemPurchasing(admin, flour.id, { supplierId: mill.id, packSize: "25", safetyStock: "12.5" });
+
+    const expected = { supplierId: mill.id, supplierName: "Mill Co", packSize: "25", safetyStock: "12.5" };
+    expect(await getStockItem(admin, flour.id)).toMatchObject(expected);
+    expect(await listStockItems(admin)).toEqual([expect.objectContaining({ name: "Flour", ...expected })]);
+  });
+
+  it("refuses a negative or zero pack size, a negative Safety Stock, and more decimals than the unit allows; nothing changes", async () => {
+    const admin = await bakery();
+    const butter = await createStockItem(admin, { name: "Butter", kind: "ingredient", unit: "kg" });
+    const boxes = await createStockItem(admin, { name: "Boxes", kind: "packaging", unit: "each" });
+    await setStockItemPurchasing(admin, butter.id, { supplierId: null, packSize: "10", safetyStock: "5" });
+
+    for (const input of [
+      { packSize: "-10", safetyStock: "5" },
+      { packSize: "0", safetyStock: "5" },
+      { packSize: "0.000", safetyStock: "5" },
+      { packSize: "10", safetyStock: "-1" },
+      { packSize: "10.0001", safetyStock: "5" },
+      { packSize: "10", safetyStock: "5.0001" },
+      { packSize: "ten", safetyStock: "5" },
+      { packSize: "10", safetyStock: "" },
+    ]) {
+      await expect(setStockItemPurchasing(admin, butter.id, { supplierId: null, ...input })).rejects.toThrow(
+        ValidationError,
+      );
+    }
+    await expect(
+      setStockItemPurchasing(admin, boxes.id, { supplierId: null, packSize: "500.001", safetyStock: "0" }),
+    ).rejects.toThrow(ValidationError);
+    expect(await getStockItem(admin, butter.id)).toMatchObject({ packSize: "10", safetyStock: "5" });
+
+    expect(
+      await setStockItemPurchasing(admin, butter.id, { supplierId: null, packSize: "0.125", safetyStock: "0" }),
+    ).toMatchObject({ packSize: "0.125", safetyStock: "0" });
+    expect(
+      await setStockItemPurchasing(admin, boxes.id, { supplierId: null, packSize: "500", safetyStock: "0.5" }),
+    ).toMatchObject({ packSize: "500", safetyStock: "0.5" });
+    expect(
+      await setStockItemPurchasing(admin, butter.id, { supplierId: null, packSize: null, safetyStock: "0" }),
+    ).toMatchObject({ packSize: null });
+  });
+
+  it("refuses an inactive Supplier; a Supplier that went inactive after being chosen stays while other settings change", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const old = await createSupplier(admin, { name: "Old Mill" });
+    const mill = await createSupplier(admin, { name: "Mill Co" });
+    await deactivateSupplier(admin, old.id);
+
+    await expect(
+      setStockItemPurchasing(admin, flour.id, { supplierId: old.id, packSize: null, safetyStock: "0" }),
+    ).rejects.toThrow(ValidationError);
+    expect(await getStockItem(admin, flour.id)).toMatchObject({ supplierId: null });
+
+    await setStockItemPurchasing(admin, flour.id, { supplierId: mill.id, packSize: "25", safetyStock: "0" });
+    await deactivateSupplier(admin, mill.id);
+    expect(
+      await setStockItemPurchasing(admin, flour.id, { supplierId: mill.id, packSize: "20", safetyStock: "0" }),
+    ).toMatchObject({ supplierId: mill.id, supplierName: "Mill Co", packSize: "20" });
+    expect(
+      await setStockItemPurchasing(admin, flour.id, { supplierId: null, packSize: "20", safetyStock: "0" }),
+    ).toMatchObject({ supplierId: null, supplierName: null });
+  });
+
+  it("another Organization's Supplier or Stock Item reads as not found", async () => {
+    const { ctxA, ctxB } = await twoBakeries();
+    const flourA = await createStockItem(ctxA, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const millB = await createSupplier(ctxB, { name: "Mill Co" });
+    const flourB = await createStockItem(ctxB, { name: "Flour", kind: "ingredient", unit: "kg" });
+
+    await expect(
+      setStockItemPurchasing(ctxA, flourA.id, { supplierId: millB.id, packSize: null, safetyStock: "0" }),
+    ).rejects.toThrow(NotFoundError);
+    await expect(
+      setStockItemPurchasing(ctxB, flourA.id, { supplierId: millB.id, packSize: null, safetyStock: "0" }),
+    ).rejects.toThrow(NotFoundError);
+    expect(await getStockItem(ctxA, flourA.id)).toMatchObject({ supplierId: null, packSize: null, safetyStock: "0" });
+    expect(await getStockItem(ctxB, flourB.id)).toMatchObject({ supplierId: null });
+  });
+
+  it("a baker reads a Stock Item without its purchasing settings", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const mill = await createSupplier(admin, { name: "Mill Co" });
+    await setStockItemPurchasing(admin, flour.id, { supplierId: mill.id, packSize: "25", safetyStock: "10" });
+    const baker: RequestContext = { ...admin, role: "baker" };
+    const hidden = { supplierId: null, supplierName: null, packSize: null, safetyStock: null };
+
+    expect(await getStockItem(baker, flour.id)).toMatchObject({ name: "Flour", unit: "kg", ...hidden });
+    expect(await listStockItems(baker)).toEqual([expect.objectContaining({ name: "Flour", ...hidden })]);
+  });
+
+  it("production and baker can't change the settings", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const mill = await createSupplier(admin, { name: "Mill Co" });
+    await setStockItemPurchasing(admin, flour.id, { supplierId: mill.id, packSize: "25", safetyStock: "10" });
+
+    for (const role of ["production", "baker"] as const) {
+      await expect(
+        setStockItemPurchasing({ ...admin, role }, flour.id, { supplierId: null, packSize: null, safetyStock: "0" }),
+      ).rejects.toThrow(ForbiddenError);
+    }
+    expect(await getStockItem({ ...admin, role: "production" }, flour.id)).toMatchObject({
+      supplierName: "Mill Co",
+      packSize: "25",
+      safetyStock: "10",
+    });
   });
 });

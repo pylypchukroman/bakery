@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCustomer, createProduct, listCustomers, listProducts } from "@/server/catalog";
 import { listInvitations } from "@/server/organizations";
 import { listOrders } from "@/server/orders";
+import { createSupplier, listOpenPurchaseOrders, listSuppliers } from "@/server/purchasing";
 import { createStockItem } from "@/server/stock";
 import { exampleBakery, exampleSheet, newBakery } from "../../../tests/support/example-sheets";
 import { signIn } from "../../../tests/support/sign-in";
@@ -19,6 +20,8 @@ const products = await import("./products/actions");
 const orders = await import("./orders/actions");
 const importing = await import("./orders/import/actions");
 const settings = await import("./settings/actions");
+const suppliers = await import("./suppliers/actions");
+const purchasing = await import("./purchasing/actions");
 const pages = {
   customers: (await import("./customers/page")).default,
   products: (await import("./products/page")).default,
@@ -28,6 +31,10 @@ const pages = {
   editOrder: (await import("./orders/[id]/edit/page")).default,
   importing: (await import("./orders/import/page")).default,
   settings: (await import("./settings/page")).default,
+  suppliers: (await import("./suppliers/page")).default,
+  purchasing: (await import("./purchasing/page")).default,
+  newPurchaseOrder: (await import("./purchasing/new/page")).default,
+  editPurchaseOrder: (await import("./purchasing/[id]/edit/page")).default,
 };
 
 const ALL = { from: "2026-01-01", to: "2027-12-31" };
@@ -84,6 +91,70 @@ describe("products", () => {
 
     expect((await listProducts(a.admin)).map((p) => p.name)).toContain("Rye Sourdough");
     expect(await listProducts(b.admin)).toEqual([]);
+  });
+});
+
+describe("suppliers", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.suppliers());
+    await expectSignIn(() => suppliers.createSupplierAction(null, form({ name: "Dairy Co" })));
+    await expectSignIn(() => suppliers.renameSupplierAction(null, form({ id: "x", name: "Dairy" })));
+    await expectSignIn(() =>
+      suppliers.setSupplierScheduleAction(null, form({ id: "x", deliveryWeekdays: ["1"], deadlineDaysBefore: "1", deadlineTime: "14:00" })),
+    );
+    await expectSignIn(() => suppliers.setSupplierActiveAction(null, form({ id: "x", active: "false" })));
+  });
+
+  it("creates and schedules in the session's Organization, whatever the request names; a blank deadline is refused", async () => {
+    const { a, b } = await twoBakeries();
+
+    expect(await suppliers.createSupplierAction(null, form({ name: "Dairy Co" }, b.admin.organizationId))).toBeNull();
+    const [dairy] = await listSuppliers(a.admin);
+    expect(
+      await suppliers.setSupplierScheduleAction(
+        null,
+        form({ id: dairy.id, deliveryWeekdays: ["5", "2"], deadlineDaysBefore: "2", deadlineTime: "14:00" }),
+      ),
+    ).toBeNull();
+    expect(
+      await suppliers.setSupplierScheduleAction(null, form({ id: dairy.id, deadlineDaysBefore: "", deadlineTime: "14:00" })),
+    ).toBe("The order deadline is a whole number of days before delivery, 0 or more.");
+
+    expect(await listSuppliers(a.admin)).toMatchObject([
+      { name: "Dairy Co", deliveryWeekdays: [2, 5], deadlineDaysBefore: 2, deadlineTime: "14:00" },
+    ]);
+    expect(await listSuppliers(b.admin)).toEqual([]);
+  });
+});
+
+describe("purchasing", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.purchasing());
+    await expectSignIn(() => pages.newPurchaseOrder(pageProps));
+    await expectSignIn(() => pages.editPurchaseOrder(pageProps));
+    await expectSignIn(() =>
+      purchasing.savePurchaseOrderAction(null, form({ id: "", supplierId: "x", expectedDeliveryDate: "2027-01-05", row: ["0"] })),
+    );
+    await expectSignIn(() => purchasing.deletePurchaseOrderAction(null, form({ id: "x" })));
+  });
+
+  it("creates in the session's Organization, whatever the request names; a refusal comes back as a message", async () => {
+    const { a, b } = await twoBakeries();
+    const mills = await createSupplier(a.admin, { name: "Allied Mills" });
+    const flour = await createStockItem(a.admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const fields = { id: "", supplierId: mills.id, expectedDeliveryDate: "2027-01-05", row: ["0", "1"], "stockItemId.0": flour.id };
+
+    expect(await purchasing.savePurchaseOrderAction(null, form({ ...fields, "quantity.0": "0" }))).toEqual({
+      error: "Flour: enter more than 0 kg, written like 12.5 or 0.5, with at most 3 decimals.",
+    });
+    await expect(
+      purchasing.savePurchaseOrderAction(null, form({ ...fields, "quantity.0": "25" }, b.admin.organizationId)),
+    ).rejects.toMatchObject({ digest: expect.stringMatching(/;\/purchasing;/) });
+
+    expect(await listOpenPurchaseOrders(a.admin)).toMatchObject([
+      { supplierName: "Allied Mills", expectedDeliveryDate: "2027-01-05", lines: [{ name: "Flour", quantity: "25" }] },
+    ]);
+    expect(await listOpenPurchaseOrders(b.admin)).toEqual([]);
   });
 });
 
