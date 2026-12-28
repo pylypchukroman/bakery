@@ -21,6 +21,16 @@ export class Ratio {
     return new Ratio(BigInt(whole + fraction), BigInt(10) ** BigInt(fraction.length));
   }
 
+  /**
+   * A non-negative whole or decimal number, such as an Order quantity or a Demand that is a half
+   * (a Forecast median). Throws for a negative, non-finite or exponent-form number.
+   */
+  static fromNumber(value: number): Ratio {
+    const text = String(value);
+    if (!Number.isFinite(value) || value < 0 || text.includes("e")) throw new Error(`Not a non-negative decimal: ${text}`);
+    return Ratio.parse(text);
+  }
+
   plus(other: Ratio): Ratio {
     return new Ratio(this.num * other.den + other.num * this.den, this.den * other.den);
   }

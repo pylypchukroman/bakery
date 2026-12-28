@@ -5,14 +5,13 @@ import { product, shift, stage } from "../db/schema";
 import { listDemand } from "../demand";
 import { ValidationError } from "../errors";
 import { getOrderCutoff, getOrganization } from "../organizations";
-import { getRecipeUsage } from "../recipes";
+import { getRecipeUsage, listPrepsWithRecipes } from "../recipes";
 import { requireRole, type RequestContext } from "../request-context";
 import {
   groupBy,
   loadPrepStages,
   maxLeadDays,
   prepLines,
-  prepGraph,
   prepLookaheadDays,
   prepsInsidePrepsWithoutStages,
   prepsWithoutStages,
@@ -118,7 +117,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
   if (!isRealDate(workDate)) throw new ValidationError("The work date must be a real date, yyyy-mm-dd.");
   const db = getDb();
   const org = ctx.organizationId;
-  const [shifts, stages, usage, prepStages, { timezone }, cutoff, products] = await Promise.all([
+  const [shifts, stages, usage, prepList, prepStages, { timezone }, cutoff, products] = await Promise.all([
     listShifts(ctx),
     db
       .select({
@@ -138,6 +137,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .where(and(eq(stage.organizationId, org), eq(product.active, true)))
       .orderBy(asc(product.nameKey), asc(stage.position)),
     getRecipeUsage(ctx),
+    listPrepsWithRecipes(ctx),
     loadPrepStages(db, org),
     getOrganization(ctx),
     getOrderCutoff(ctx),
@@ -147,7 +147,8 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .where(and(eq(product.organizationId, org), eq(product.active, true)))
       .orderBy(asc(product.nameKey)),
   ]);
-  const graph = prepGraph(usage, prepStages);
+  const paths = usage.prepPaths;
+  const preps = new Map(prepList.map((p) => [p.prepId, p]));
   const wallClock = nowIn(timezone, now);
   // Each Product's largest days before among its stages on the plan (on active Shifts).
   const productLeadDays = new Map<string, number>();
@@ -155,7 +156,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
     const lead = maxLeadDays(own);
     if (lead !== undefined) productLeadDays.set(productId, lead);
   }
-  const lookahead = Math.min(MAX_LOOKAHEAD_DAYS, Math.max(MAX_STAGE_DAYS_BEFORE, prepLookaheadDays(graph, productLeadDays)));
+  const lookahead = Math.min(MAX_LOOKAHEAD_DAYS, Math.max(MAX_STAGE_DAYS_BEFORE, prepLookaheadDays(paths, preps, prepStages, productLeadDays)));
   const demand = await listDemand(ctx, { from: workDate, to: addDays(workDate, lookahead) }, now);
 
   const demandOf = new Map(demand.map((d) => [`${d.productId}|${d.deliveryDate}`, d.quantity]));
@@ -172,7 +173,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
     const final = hasPassed(d.deliveryDate, cutoff, wallClock);
     return [{ productId: d.productId, deliveryDate: d.deliveryDate, pieces: withBuffer(d.quantity, bufferPercent), leadDays, final }];
   });
-  for (const { shiftId, line } of prepLines(graph, planned, workDate, new Set(byShift.keys()))) {
+  for (const { shiftId, line } of prepLines(paths, preps, prepStages, planned, workDate, new Set(byShift.keys()))) {
     byShift.get(shiftId)?.[PREP_SHEET_OF[line.stageType]].push(line);
   }
   for (const s of stages) {
@@ -202,8 +203,8 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
     ...products
       .filter((p) => withDemand.has(p.productId) && !staged.has(p.productId))
       .map((p) => ({ kind: "product_without_stages" as const, ...p })),
-    ...prepsWithoutStages(graph, withDemand).map((p) => ({ kind: "prep_without_stages" as const, ...p })),
-    ...prepsInsidePrepsWithoutStages(graph, withDemand).map((p) => ({ kind: "prep_inside_prep_without_stages" as const, ...p })),
+    ...prepsWithoutStages(paths, preps, prepStages, withDemand).map((p) => ({ kind: "prep_without_stages" as const, ...p })),
+    ...prepsInsidePrepsWithoutStages(paths, preps, prepStages, withDemand).map((p) => ({ kind: "prep_inside_prep_without_stages" as const, ...p })),
   ];
   return { workDate, shifts: plan, warnings };
 }

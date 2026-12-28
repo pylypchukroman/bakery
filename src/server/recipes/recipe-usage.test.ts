@@ -4,7 +4,7 @@ import { createOrganizationWithAdmin } from "../organizations";
 import { Ratio } from "../ratio";
 import type { RequestContext } from "../request-context";
 import { createStockItem } from "../stock";
-import { createPrep, deactivatePrep, getRecipeUsage, savePrepRecipe, saveProductRecipe } from ".";
+import { createPrep, deactivatePrep, getRecipeUsage, listPrepsWithRecipes, savePrepRecipe, saveProductRecipe } from ".";
 
 async function bakery(slug = "bakery-a"): Promise<RequestContext> {
   const org = await createOrganizationWithAdmin({
@@ -56,7 +56,7 @@ describe("recipes: Recipe usage", () => {
     const usage = await getRecipeUsage(admin);
 
     // 0.08 kg dough × 1 kg butter / 2.4 kg batch = 0.08 / 2.4 = 1/30 kg; 1 bag.
-    expect(usage.stockItemsPerPiece.get(croissant.id)).toEqual(
+    expect(usage.stockItemsPerUnit.get(croissant.id)).toEqual(
       new Map([
         [butter.id, r(1, 30)],
         [bags.id, r(1)],
@@ -68,27 +68,60 @@ describe("recipes: Recipe usage", () => {
     const admin = await bakery();
     const { almonds, flour, croissant } = await almondCroissants(admin);
 
-    const perPiece = (await getRecipeUsage(admin)).stockItemsPerPiece.get(croissant.id);
+    const perUnit = (await getRecipeUsage(admin)).stockItemsPerUnit.get(croissant.id);
 
     // Almond meal: 0.03 kg cream × 0.6/1.5 = 0.012 = 3/250 kg.
-    expect(perPiece?.get(almonds.id)).toEqual(r(3, 250));
+    expect(perUnit?.get(almonds.id)).toEqual(r(3, 250));
     // Flour: in the dough 0.08 × 1.2/2.4 = 1/25, and in the block inside it
     // 0.08 × 0.6/2.4 × 0.2/1.2 = 1/300; together 12/300 + 1/300 = 13/300 kg.
-    expect(perPiece?.get(flour.id)).toEqual(r(13, 300));
+    expect(perUnit?.get(flour.id)).toEqual(r(13, 300));
   });
 
   it("sums two paths to the same Stock Item", async () => {
     const admin = await bakery();
     const { butter, croissant } = await almondCroissants(admin);
 
-    const perPiece = (await getRecipeUsage(admin)).stockItemsPerPiece.get(croissant.id);
+    const perUnit = (await getRecipeUsage(admin)).stockItemsPerUnit.get(croissant.id);
 
     // Through dough and block: 0.08 × 0.6/2.4 × 1/1.2 = 1/60; through the cream: 0.03 × 0.3/1.5 = 3/500.
     // 25/1500 + 9/1500 = 34/1500 = 17/750 kg.
-    expect(perPiece?.get(butter.id)).toEqual(r(17, 750));
+    expect(perUnit?.get(butter.id)).toEqual(r(17, 750));
   });
 
-  it("lists every path to a Prep with its exact quantity per piece and the Preps passed through, outermost first", async () => {
+  it("gives the exact quantity of each Stock Item that quantities of Products use, summed over Products", async () => {
+    const admin = await bakery();
+    const { butter, flour, almonds, croissant } = await almondCroissants(admin);
+    const loaf = await createProduct(admin, { name: "Loaf" });
+    await saveProductRecipe(admin, loaf.id, { lines: [stock(flour.id, "500")] });
+    const muffin = await createProduct(admin, { name: "Muffin" });
+
+    const used = (await getRecipeUsage(admin)).stockItemsUsed([
+      { productId: croissant.id, quantity: 30 },
+      { productId: loaf.id, quantity: 4.5 },
+      { productId: croissant.id, quantity: 15 },
+      { productId: muffin.id, quantity: 12 },
+    ]);
+
+    // 45 croissants and 4.5 loaves (a Forecast median may be a half); the muffin has no Recipe.
+    // Butter: 45 × 17/750 = 51/50 kg. Almond meal: 45 × 3/250 = 27/50 kg.
+    // Flour: 45 × 13/300 = 39/20, plus 4.5 × 0.5 = 9/4; together 84/20 = 21/5 kg.
+    expect(used).toEqual(
+      new Map([
+        [butter.id, r(51, 50)],
+        [flour.id, r(21, 5)],
+        [almonds.id, r(27, 50)],
+      ]),
+    );
+  });
+
+  it("uses nothing for no quantities", async () => {
+    const admin = await bakery();
+    await almondCroissants(admin);
+
+    expect((await getRecipeUsage(admin)).stockItemsUsed([])).toEqual(new Map());
+  });
+
+  it("lists every path to a Prep with its exact quantity per unit and the Preps passed through, outermost first", async () => {
     const admin = await bakery();
     const { block, dough, cream, croissant } = await almondCroissants(admin);
 
@@ -98,35 +131,11 @@ describe("recipes: Recipe usage", () => {
     expect(paths).toHaveLength(3);
     expect(paths).toEqual(
       expect.arrayContaining([
-        { prepId: dough.id, perPiece: r(2, 25), via: [] },
-        { prepId: cream.id, perPiece: r(3, 100), via: [] },
-        { prepId: block.id, perPiece: r(1, 50), via: [dough.id] },
+        { prepId: dough.id, perUnit: r(2, 25), via: [] },
+        { prepId: cream.id, perUnit: r(3, 100), via: [] },
+        { prepId: block.id, perUnit: r(1, 50), via: [dough.id] },
       ]),
     );
-  });
-
-  it("gives each Prep its yield, whether it is active, and its batch Recipe in base units, in entry order", async () => {
-    const admin = await bakery();
-    const { butter, flour, block, dough } = await almondCroissants(admin);
-
-    const preps = (await getRecipeUsage(admin)).preps;
-
-    expect(preps.get(dough.id)).toEqual({
-      prepId: dough.id,
-      name: "Croissant dough",
-      nameKey: "croissant dough",
-      yieldQuantity: "2.4",
-      yieldUnit: "kg",
-      active: true,
-      lines: [
-        { componentKind: "stock_item", componentId: flour.id, name: "Flour", unit: "kg", quantity: "1.2" },
-        { componentKind: "prep", componentId: block.id, name: "Butter block", unit: "kg", quantity: "0.6" },
-      ],
-    });
-    expect(preps.get(block.id)?.lines.map((l) => [l.componentId, l.quantity])).toEqual([
-      [butter.id, "1"],
-      [flour.id, "0.2"],
-    ]);
   });
 
   it("names the active Products with no Recipe lines and the active Preps with no lines, by name", async () => {
@@ -145,7 +154,7 @@ describe("recipes: Recipe usage", () => {
       { prepId: caramel.id, name: "Caramel" },
       { prepId: levain.id, name: "Levain" },
     ]);
-    expect(usage.stockItemsPerPiece.has(croissant.id)).toBe(true);
+    expect(usage.stockItemsPerUnit.has(croissant.id)).toBe(true);
   });
 
   it("never shows another Organization's Recipes, Products or Preps", async () => {
@@ -160,10 +169,81 @@ describe("recipes: Recipe usage", () => {
 
     const usage = await getRecipeUsage({ ...b, role: "baker" });
 
-    expect(usage.stockItemsPerPiece).toEqual(new Map([[loaf.id, new Map([[flour.id, r(1, 2)]])]]));
+    expect(usage.stockItemsPerUnit).toEqual(new Map([[loaf.id, new Map([[flour.id, r(1, 2)]])]]));
     expect(usage.prepPaths).toEqual(new Map());
-    expect(usage.preps).toEqual(new Map());
     expect(usage.productsWithoutRecipe).toEqual([]);
     expect(usage.prepsWithoutLines).toEqual([]);
+  });
+});
+
+describe("recipes: Preps with their Recipes", () => {
+  it("lists every Prep, active or not, by name, with its yield and its batch Recipe in base units, in entry order", async () => {
+    const admin = await bakery();
+    const { butter, flour, almonds, block, dough, cream } = await almondCroissants(admin);
+    const levain = await createPrep(admin, { name: "Levain", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+    await deactivatePrep(admin, levain.id);
+
+    const preps = await listPrepsWithRecipes({ ...admin, role: "baker" });
+
+    expect(preps).toEqual([
+      {
+        prepId: cream.id,
+        name: "Almond cream",
+        nameKey: "almond cream",
+        active: true,
+        yieldQuantity: "1.5",
+        yieldUnit: "kg",
+        lines: [
+          { componentKind: "stock_item", componentId: butter.id, name: "Butter", unit: "kg", quantity: "0.3" },
+          { componentKind: "stock_item", componentId: almonds.id, name: "Almond meal", unit: "kg", quantity: "0.6" },
+        ],
+      },
+      {
+        prepId: block.id,
+        name: "Butter block",
+        nameKey: "butter block",
+        active: true,
+        yieldQuantity: "1.2",
+        yieldUnit: "kg",
+        lines: [
+          { componentKind: "stock_item", componentId: butter.id, name: "Butter", unit: "kg", quantity: "1" },
+          { componentKind: "stock_item", componentId: flour.id, name: "Flour", unit: "kg", quantity: "0.2" },
+        ],
+      },
+      {
+        prepId: dough.id,
+        name: "Croissant dough",
+        nameKey: "croissant dough",
+        active: true,
+        yieldQuantity: "2.4",
+        yieldUnit: "kg",
+        lines: [
+          { componentKind: "stock_item", componentId: flour.id, name: "Flour", unit: "kg", quantity: "1.2" },
+          { componentKind: "prep", componentId: block.id, name: "Butter block", unit: "kg", quantity: "0.6" },
+        ],
+      },
+      { prepId: levain.id, name: "Levain", nameKey: "levain", active: false, yieldQuantity: "1", yieldUnit: "kg", lines: [] },
+    ]);
+  });
+
+  it("never shows another Organization's Preps", async () => {
+    const a = await bakery("bakery-a");
+    const b = await bakery("bakery-b");
+    await almondCroissants(a);
+    const flour = await createStockItem(b, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const levain = await createPrep(b, { name: "Levain", type: "dough", yieldQuantity: "2", yieldUnit: "kg" });
+    await savePrepRecipe(b, levain.id, { yieldQuantity: "2", lines: [stock(flour.id, "1000")] });
+
+    expect(await listPrepsWithRecipes(b)).toEqual([
+      {
+        prepId: levain.id,
+        name: "Levain",
+        nameKey: "levain",
+        active: true,
+        yieldQuantity: "2",
+        yieldUnit: "kg",
+        lines: [{ componentKind: "stock_item", componentId: flour.id, name: "Flour", unit: "kg", quantity: "1" }],
+      },
+    ]);
   });
 });

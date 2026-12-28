@@ -4,7 +4,7 @@ import { getDb } from "../db/client";
 import { listDemand, type DemandEntry } from "../demand";
 import { stockCount, stockCountLine, stockItem } from "../db/schema";
 import { deliveredQuantities } from "../orders";
-import { getRecipeUsage, type RecipeUsage } from "../recipes";
+import { getRecipeUsage, type ProductQuantity, type RecipeUsage, type StockItemQuantities } from "../recipes";
 import { ROLES } from "../organizations/roles";
 import { Ratio } from "../ratio";
 import { requireRole, type RequestContext } from "../request-context";
@@ -20,9 +20,14 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 //   Delivery Date from tomorrow to until, and held plus the open Purchase Orders expected from today
 //   to until.
 //
+// Every figure is non-negative, as Ratio requires: counts and receipts are checked >= 0 in the
+// schema (so held is too); Recipe quantities, yields and Order quantities > 0; listDemand returns
+// only entries above 0. So used is never negative either, and Ratio.fromNumber throws on a negative
+// quantity rather than charge it.
+//
 // Counts, receipts and Purchase Orders are summed in Postgres. Usage is worked out here, exactly:
 // the delivered quantities (orders module) and Demand times each Product's exact Stock Item
-// quantity per piece (the recipes module's Recipe usage), rounded once to the unit's display
+// quantity per unit (the recipes module's Recipe usage), rounded once to the unit's display
 // decimals. Whether the Stock Item is short is decided before rounding.
 
 /** Decimals the "exact" usage is given to; a figure that doesn't end within them is rounded up. */
@@ -127,23 +132,26 @@ export async function listStockLevels(
     input.usage ?? getRecipeUsage(ctx),
     firstDelivered === null ? [] : deliveredQuantities(ctx, { from: firstDelivered, to: today }),
   ]);
-  const perPiece = byStockItem(usage.stockItemsPerPiece);
-  const used = (entries: { productId: string; deliveryDate: string; quantity: Ratio }[], stockItemId: string, after: string, upTo: string) => {
-    const products = perPiece.get(stockItemId);
-    let total = Ratio.zero;
-    if (!products) return total;
-    for (const e of entries) {
-      const each = products.get(e.productId);
-      if (each && e.deliveryDate > after && e.deliveryDate <= upTo) total = total.plus(each.times(e.quantity));
-    }
-    return total;
+  // Delivered quantities and Demand entries share the { productId, deliveryDate, quantity } shape,
+  // so Recipe usage reads both as they come. Each distinct window is asked once.
+  const usedBetween = (entries: Dated[]) => {
+    const asked = new Map<string, StockItemQuantities>();
+    return (after: string, upTo: string): StockItemQuantities => {
+      const key = `${after}|${upTo}`;
+      let used = asked.get(key);
+      if (!used) {
+        used = usage.stockItemsUsed(entries.filter((e) => e.deliveryDate > after && e.deliveryDate <= upTo));
+        asked.set(key, used);
+      }
+      return used;
+    };
   };
-  const deliveredEntries = delivered.map((d) => ({ ...d, quantity: new Ratio(BigInt(d.quantity)) }));
-  const upcomingEntries = upcoming.map((d) => ({ ...d, quantity: Ratio.parse(String(d.quantity)) }));
+  const deliveredBetween = usedBetween(delivered);
+  const upcomingBetween = usedBetween(upcoming);
 
   return rows.map((row) => {
-    const usedToday = row.count_date === null ? Ratio.zero : used(deliveredEntries, row.id, row.count_date, today);
-    const usedToUntil = usedToday.plus(used(upcomingEntries, row.id, today, row.until));
+    const usedToday = row.count_date === null ? Ratio.zero : (deliveredBetween(row.count_date, today).get(row.id) ?? Ratio.zero);
+    const usedToUntil = usedToday.plus(upcomingBetween(today, row.until).get(row.id) ?? Ratio.zero);
     const places = UNIT_DECIMALS[row.unit];
     return toLevel(row, {
       usedToday: usedToday.format(places, { fixed: true }),
@@ -155,16 +163,8 @@ export async function listStockLevels(
   });
 }
 
-/** Product → Stock Item → per piece, turned round: Stock Item → Product → per piece. */
-function byStockItem(perProduct: Map<string, Map<string, Ratio>>): Map<string, Map<string, Ratio>> {
-  const turned = new Map<string, Map<string, Ratio>>();
-  for (const [productId, items] of perProduct) {
-    for (const [stockItemId, each] of items) {
-      turned.set(stockItemId, (turned.get(stockItemId) ?? new Map()).set(productId, each));
-    }
-  }
-  return turned;
-}
+/** A quantity of a Product on a Delivery Date: a delivered quantity or a Demand entry. */
+type Dated = ProductQuantity & { deliveryDate: string };
 
 /** Demand from `from` to `to` at `now`, asked in chunks; nothing when the range is empty. */
 async function demandBetween(ctx: RequestContext, from: string, to: string, now: Date): Promise<DemandEntry[]> {

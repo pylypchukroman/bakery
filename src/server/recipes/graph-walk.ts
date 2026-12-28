@@ -21,8 +21,8 @@ export type WalkRow = {
 
 /**
  * Every Recipe line reached from every Product of the Organization, by every path: the Product,
- * the line's component (`prep_id` or `stock_item_id`), and how much of it one piece of the Product
- * uses, in the component's base unit, as `amount` ÷ `per`. A Product Recipe is per piece; a Prep's
+ * the line's component (`prep_id` or `stock_item_id`), and how much of it one unit of the Product
+ * uses, in the component's base unit, as `amount` ÷ `per`. A Product Recipe is per unit; a Prep's
  * lines are a batch, so each counts line ÷ yield per unit of the Prep used: `amount` is the product
  * of the path's line quantities and `per` the product of its Preps' yields. `via` lists the Preps
  * passed through to reach the line, outermost first (empty for the Product's own lines).
