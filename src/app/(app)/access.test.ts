@@ -77,7 +77,7 @@ describe("products", () => {
     await expectSignIn(() => pages.products());
     await expectSignIn(() => products.createProductWithRecipeAction(form({ name: "Rye", component: ["stock_item:x"], quantity: ["1"] })));
     await expectSignIn(() => products.renameProductAction(null, form({ id: "x", name: "Rye" })));
-    await expectSignIn(() => products.setProductActiveAction(null, form({ id: "x", active: "false" })));
+    await expectSignIn(() => products.reactivateProductAction(null, form({ id: "x" })));
     await expectSignIn(() => products.removeProductAliasAction(null, form({ aliasId: "x" })));
   });
 

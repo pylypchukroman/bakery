@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { Product, ProductAlias } from "@/server/catalog";
 import type { RecipeComponent } from "@/server/recipes/values";
-import { createProductWithRecipeAction, deleteProductAction, removeProductAliasAction, renameProductAction, setProductActiveAction } from "./actions";
+import { createProductWithRecipeAction, deleteProductAction, reactivateProductAction, removeProductAliasAction, renameProductAction } from "./actions";
 
 /** New Product: a pop-up taking the Product's name with its Recipe for one unit, saved together. */
 export function NewProductDialog({ components }: { components: RecipeComponent[] }) {
@@ -34,9 +34,9 @@ export function NewProductDialog({ components }: { components: RecipeComponent[]
 
 export function ProductRow({ product, aliases }: { product: Product; aliases: ProductAlias[] }) {
   const [renameError, rename, renaming] = useActionState(renameProductAction, null);
-  const [toggleError, toggle, toggling] = useActionState(setProductActiveAction, null);
+  const [reactivateError, reactivate, reactivating] = useActionState(reactivateProductAction, null);
   const [deleteError, remove, deleting] = useActionState(deleteProductAction, null);
-  const error = renameError ?? toggleError ?? deleteError;
+  const error = renameError ?? reactivateError ?? deleteError;
   return (
     <TableRow>
       <TableCell>
@@ -72,13 +72,14 @@ export function ProductRow({ product, aliases }: { product: Product; aliases: Pr
               Recipe
             </Link>
           </Button>
-          <form action={toggle}>
-            <input type="hidden" name="id" value={product.id} />
-            <input type="hidden" name="active" value={String(!product.active)} />
-            <Button type="submit" variant="outline" disabled={toggling}>
-              {product.active ? "Deactivate" : "Reactivate"}
-            </Button>
-          </form>
+          {!product.active && (
+            <form action={reactivate}>
+              <input type="hidden" name="id" value={product.id} />
+              <Button type="submit" variant="outline" disabled={reactivating}>
+                Reactivate
+              </Button>
+            </form>
+          )}
           <DeleteButton
             id={product.id}
             name={product.name}

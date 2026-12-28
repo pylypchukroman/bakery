@@ -181,7 +181,7 @@ describe("catalog: deleting a Product", () => {
     const order = await saveOrder(ctxA, { customerId: cafe.id, deliveryDate: "2026-12-20", source: "phone", lines: [{ productId: scone.id, quantity: 6 }] });
 
     await expect(deleteProduct(ctxA, scone.id)).rejects.toThrow(
-      new ValidationError("Scone is on Orders, so it can't be deleted. Deactivate it instead."),
+      new ValidationError("Scone is on Orders, so it can't be deleted."),
     );
     expect(await getProduct(ctxA, scone.id)).toMatchObject({ name: "Scone" });
 
