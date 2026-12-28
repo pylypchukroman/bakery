@@ -3,19 +3,33 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActiveBadge } from "@/components/active-badge";
 import { RecipeTable } from "@/components/recipe-table";
+import { StageTable } from "@/components/stage-table";
+import { StagesForm } from "@/components/stages-form";
 import { getProduct } from "@/server/catalog";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
+import { getProductionSettings, getProductStages } from "@/server/production";
 import { getProductRecipe, listRecipeComponents } from "@/server/recipes";
+import { ProductionSettingsForm } from "./production-settings-form";
 import { ProductRecipeForm } from "./recipe-form";
+import { saveProductStagesAction } from "../actions";
+import { activeShiftOptions } from "../../shift-options";
 
-/** A Product's own page: the Recipe for one unit, as entered. Org admins edit its lines in one form. */
+/**
+ * A Product's own page: the Recipe for one unit, as entered, and how the Production Plan makes it
+ * (stages, Production Buffer, pieces per tray). Org admins edit the Recipe and the stages each in one form.
+ */
 export default async function ProductPage({ params }: PageProps<"/products/[id]">) {
   const ctx = await requirePageContext();
   const { id } = await params;
-  let product, recipe;
+  let product, recipe, stages, settings;
   try {
-    [product, recipe] = await Promise.all([getProduct(ctx, id), getProductRecipe(ctx, id)]);
+    [product, recipe, stages, settings] = await Promise.all([
+      getProduct(ctx, id),
+      getProductRecipe(ctx, id),
+      getProductStages(ctx, id),
+      getProductionSettings(ctx, id),
+    ]);
   } catch (error) {
     if (error instanceof NotFoundError) notFound();
     if (error instanceof ForbiddenError) return <p>You don&apos;t have access to Products.</p>;
@@ -37,6 +51,14 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
         <dd>
           <ActiveBadge active={product.active} />
         </dd>
+        {!canEdit && (
+          <>
+            <dt className="text-muted-foreground">Production Buffer</dt>
+            <dd className="tabular-nums">{settings.productionBufferPercent}%</dd>
+            <dt className="text-muted-foreground">Pieces per tray</dt>
+            <dd className="tabular-nums">{settings.piecesPerTray ?? "Not set"}</dd>
+          </>
+        )}
       </dl>
       <h2>Recipe for one unit</h2>
       {canEdit ? (
@@ -47,6 +69,28 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
         />
       ) : (
         <RecipeTable lines={recipe.lines} />
+      )}
+      <h2>Stages</h2>
+      <p className="text-muted-foreground">
+        Each stage lands on the Production Plan on its Delivery Date minus its days before, in its Shift: Mix and
+        Laminate on the mix sheet, Shape and Proof on the shape sheet, Bake, Finish and Other on the bake sheet. The
+        plan makes Demand plus the Production Buffer, rounded up to whole pieces.
+      </p>
+      {canEdit ? (
+        <>
+          <ProductionSettingsForm productId={product.id} {...settings} />
+          <StagesForm
+            save={saveProductStagesAction}
+            ownerId={product.id}
+            owner="Product"
+            daysBeforeOf="the Delivery Date"
+            newType="shape"
+            stages={stages}
+            shifts={await activeShiftOptions(ctx)}
+          />
+        </>
+      ) : (
+        <StageTable stages={stages} />
       )}
     </>
   );

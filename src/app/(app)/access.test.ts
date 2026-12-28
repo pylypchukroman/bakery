@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCustomer, createProduct, listCustomers, listProducts } from "@/server/catalog";
 import { listInvitations } from "@/server/organizations";
 import { listOrders } from "@/server/orders";
+import { createShift, getProductionSettings, getProductStages } from "@/server/production";
 import { createSupplier, listOpenPurchaseOrders, listSuppliers } from "@/server/purchasing";
 import { createStockItem } from "@/server/stock";
 import { exampleBakery, exampleSheet, newBakery } from "../../../tests/support/example-sheets";
@@ -35,6 +36,8 @@ const pages = {
   purchasing: (await import("./purchasing/page")).default,
   newPurchaseOrder: (await import("./purchasing/new/page")).default,
   editPurchaseOrder: (await import("./purchasing/[id]/edit/page")).default,
+  production: (await import("./production/page")).default,
+  product: (await import("./products/[id]/page")).default,
 };
 
 const ALL = { from: "2026-01-01", to: "2027-12-31" };
@@ -91,6 +94,44 @@ describe("products", () => {
 
     expect((await listProducts(a.admin)).map((p) => p.name)).toContain("Rye Sourdough");
     expect(await listProducts(b.admin)).toEqual([]);
+  });
+});
+
+describe("production", () => {
+  it("refuses every page and action without a session", async () => {
+    await expectSignIn(() => pages.production(pageProps));
+    await expectSignIn(() => pages.product(pageProps));
+    await expectSignIn(() => products.saveProductStagesAction(null, form({ id: "x", type: ["bake"], daysBefore: ["0"], shiftId: ["x"], note: [""] })));
+    await expectSignIn(() => products.setProductionSettingsAction(null, form({ id: "x", productionBufferPercent: "5", piecesPerTray: "" })));
+  });
+
+  it("saves stages and settings in the session's Organization; refusals come back as problems; the plan page renders", async () => {
+    const { a, b } = await twoBakeries();
+    const night = await createShift(a.admin, { name: "Night", startTime: "22:00", endTime: "06:00" });
+    const [croissant] = (await listProducts(a.admin)).filter((p) => p.name === "Croissant");
+    const stages = { id: croissant.id, type: ["shape", "bake"], daysBefore: ["1", ""], shiftId: [night.id, night.id], note: ["", ""] };
+
+    expect(await products.saveProductStagesAction(null, form(stages, b.admin.organizationId))).toEqual([
+      "Stage 2: days before is a whole number from 0 to 14.",
+    ]);
+    expect(await products.saveProductStagesAction(null, form({ ...stages, daysBefore: ["1", "0"] }, b.admin.organizationId))).toBeNull();
+    expect((await getProductStages(a.admin, croissant.id)).map((s) => [s.type, s.daysBefore, s.shiftName])).toEqual([
+      ["shape", 1, "Night"],
+      ["bake", 0, "Night"],
+    ]);
+
+    expect(
+      await products.setProductionSettingsAction(null, form({ id: croissant.id, productionBufferPercent: "5", piecesPerTray: "" })),
+    ).toBeNull();
+    expect(
+      await products.setProductionSettingsAction(null, form({ id: croissant.id, productionBufferPercent: "5", piecesPerTray: "0" })),
+    ).toBe("Pieces per tray is a whole number from 1 to 999, or blank.");
+    expect(await getProductionSettings(a.admin, croissant.id)).toEqual({ productionBufferPercent: "5", piecesPerTray: null });
+
+    await expect(
+      pages.production({ params: params({}), searchParams: params({ date: "2027-01-05" }) } as never),
+    ).resolves.toBeTruthy();
+    await expect(pages.product({ params: params({ id: croissant.id }), searchParams: params({}) } as never)).resolves.toBeTruthy();
   });
 });
 

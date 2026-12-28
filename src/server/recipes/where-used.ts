@@ -1,5 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { listNames } from "../catalog/names";
 import { getDb, type Queryable, type Tx } from "../db/client";
 import { prep, product, recipeLine } from "../db/schema";
 import { ValidationError } from "../errors";
@@ -67,6 +68,5 @@ async function usersOf(db: Queryable, ctx: RequestContext, component: ComponentR
 
 /** "A", "A and B", "A, B and C": the users' names, Preps first, for a refusal message. */
 export function namesOfUsers(users: RecipeUsers): string {
-  const names = [...users.preps, ...users.products].map((u) => u.name);
-  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return listNames([...users.preps, ...users.products].map((u) => u.name));
 }

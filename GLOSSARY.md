@@ -74,6 +74,26 @@ _Avoid_: Formula, BOM
 The extra units of a Product made beyond Demand to cover waste, retail and staff.
 _Avoid_: Overage, safety margin, Safety Stock
 
+**Shift**:
+A named part of the working day, such as Day or Night, with a start and end time in the Organization's timezone; the Production Plan schedules work into Shifts, in the order the bakery sets. A Shift that crosses midnight (22:00–06:00) belongs to the date it starts on, so "Monday Night" is the night starting Monday.
+_Avoid_: Session, roster slot
+
+**Stage**:
+One part of making a Product or a Prep, such as shaping croissants or baking them, timed as a number of days before (0–14) plus a Shift, with an optional note for the bench. A Product stage lands on the Production Plan on its Delivery Date minus its days before, in its Shift. A Prep stage counts back from the earliest stage of the Product or Prep that uses it: that stage's work date minus its days before, in its Shift, repeated up the Recipe graph for nested Preps. A Product or Prep has one ordered list of stages; one without stages is planned nowhere.
+_Avoid_: Step, task, process
+
+**Stage type**:
+What a Stage is, from a fixed list: Mix, Laminate, Shape, Proof, Bake, Finish or Other. It decides the bench sheet the Stage lands on: Mix and Laminate on the mix sheet, Shape and Proof on the shape sheet, Bake and Finish on the bake sheet. A Product's Other stage goes on the bake sheet, a Prep's on the mix sheet.
+_Avoid_: Stage kind, station
+
+**Pieces per tray**:
+How many pieces of a Product fit on one tray, so the bake sheet can show trays ("47 = 4 trays, last tray 11"). Optional.
+_Avoid_: Tray size, batch size
+
+**Bench sheets**:
+The printable lists one Shift works from on one work date, read off the Production Plan: the mix sheet (Preps to mix or laminate: the exact quantity of it that the planned Products and Preps use, ≈ batches, and its Recipe scaled to that quantity), the shape sheet (Products to shape or proof, in pieces) and the bake sheet (Products to bake or finish, in pieces and trays). Each line names its Delivery Dates and is "final" or "includes Forecast". A Shift's bench sheets print together, headed with the work date and Shift name.
+_Avoid_: Production sheets, worksheets, tickets
+
 **Production Plan**:
 The work the bakery must do on each work date and shift so that Products are ready for their Delivery Dates.
 _Avoid_: Bake list, production report

@@ -15,6 +15,14 @@ import {
   updateTimezone,
 } from "@/server/organizations";
 import { requirePageContext } from "@/server/page-context";
+import {
+  createShift,
+  deactivateShift,
+  reactivateShift,
+  renameShift,
+  reorderShifts,
+  setShiftTimes,
+} from "@/server/production";
 import { invitationLink } from "./invitation-link";
 
 async function run(work: () => Promise<FormResult>): Promise<FormResult> {
@@ -37,6 +45,13 @@ const inviteFields = z.object({ email: z.string(), role });
 const invitationFields = z.object({ invitationId: z.string() });
 const memberFields = z.object({ memberId: z.string() });
 const roleFields = memberFields.extend({ role });
+const shiftTimes = { startTime: z.string(), endTime: z.string() };
+const newShiftFields = z.object({ name: z.string(), ...shiftTimes });
+const shiftFields = z.object({ id: z.string() });
+const shiftNameFields = shiftFields.extend({ name: z.string() });
+const shiftTimeFields = shiftFields.extend(shiftTimes);
+const shiftOrderFields = z.object({ ids: z.array(z.string()) });
+const shiftActiveFields = shiftFields.extend({ active: z.enum(["true", "false"]) });
 
 export async function updateTimezoneAction(_prev: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await requirePageContext();
@@ -86,6 +101,49 @@ export async function removeMemberAction(_prev: FormResult, form: FormData): Pro
   const ctx = await requirePageContext();
   return run(async () => {
     await removeMember(ctx, parseForm(memberFields, form).memberId);
+    return null;
+  });
+}
+
+export async function createShiftAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  return run(async () => {
+    const created = await createShift(ctx, parseForm(newShiftFields, form));
+    return { notice: `Shift ${created.name} added.` };
+  });
+}
+
+export async function renameShiftAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  return run(async () => {
+    const { id, name } = parseForm(shiftNameFields, form);
+    await renameShift(ctx, id, name);
+    return null;
+  });
+}
+
+export async function setShiftTimesAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  return run(async () => {
+    const { id, ...times } = parseForm(shiftTimeFields, form);
+    await setShiftTimes(ctx, id, times);
+    return null;
+  });
+}
+
+export async function reorderShiftsAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  return run(async () => {
+    await reorderShifts(ctx, parseForm(shiftOrderFields, form).ids);
+    return null;
+  });
+}
+
+export async function setShiftActiveAction(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const ctx = await requirePageContext();
+  return run(async () => {
+    const { id, active } = parseForm(shiftActiveFields, form);
+    await (active === "true" ? reactivateShift(ctx, id) : deactivateShift(ctx, id));
     return null;
   });
 }

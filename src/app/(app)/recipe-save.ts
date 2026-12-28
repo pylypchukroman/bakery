@@ -1,34 +1,20 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { type CreateResult, domainErrorMessage, parseForm } from "@/server/actions";
-import { ValidationError } from "@/server/errors";
+import { type CreateResult, parseForm } from "@/server/actions";
 import { requirePageContext } from "@/server/page-context";
 import { parseComponentKey, type RecipeLineInput } from "@/server/recipes/values";
 import type { RequestContext } from "@/server/request-context";
+import { type ListSaveResult, problemsOf, saveWholeListForm } from "./whole-list-save";
 
-/** null on success, otherwise every problem to list above the Recipe form. */
-export type RecipeResult = string[] | null;
-
-const recipeForm = z.object({
-  id: z.string(),
+const linesForm = z.object({
   component: z.array(z.string()),
   quantity: z.array(z.string()),
 });
-
-const linesForm = recipeForm.omit({ id: true });
 
 /** A Recipe form's lines: each `component` is "kind:id", paired with `quantity` by position. */
 function formLines(form: FormData): RecipeLineInput[] {
   const { component, quantity } = parseForm(linesForm, form);
   return component.map((key, i) => ({ ...parseComponentKey(key), quantity: quantity[i] ?? "" }));
-}
-
-/** Every problem a refused save listed; anything that isn't a domain error is rethrown. */
-function problemsOf(error: unknown): string[] {
-  if (error instanceof ValidationError) return error.problems;
-  const message = domainErrorMessage(error);
-  if (message === undefined) throw error;
-  return [message];
 }
 
 /**
@@ -40,16 +26,8 @@ export async function saveRecipeForm(
   form: FormData,
   revalidate: string,
   save: (ctx: RequestContext, ownerId: string, lines: RecipeLineInput[]) => Promise<unknown>,
-): Promise<RecipeResult> {
-  const ctx = await requirePageContext();
-  try {
-    const { id } = parseForm(recipeForm.pick({ id: true }), form);
-    await save(ctx, id, formLines(form));
-  } catch (error) {
-    return problemsOf(error);
-  }
-  revalidatePath(revalidate, "layout");
-  return null;
+): Promise<ListSaveResult> {
+  return saveWholeListForm(form, revalidate, (ctx, id) => save(ctx, id, formLines(form)));
 }
 
 /**

@@ -13,6 +13,16 @@ export function nameKey(name: string): string {
   return name.trim().toLocaleLowerCase("en");
 }
 
+/** Sorts rows by their name key, in code-point order as the database's sorted name keys are compared here. */
+export function nameOrder(a: { nameKey: string }, b: { nameKey: string }): number {
+  return a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0;
+}
+
+/** "A", "A and B", "A, B and C": names joined for a sentence. */
+export function listNames(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
 /** True for a Postgres unique-constraint violation (e.g. two concurrent creates with the same name). */
 export function isUniqueViolation(error: unknown): boolean {
   return hasPostgresCode(error, "23505");
