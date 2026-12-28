@@ -1,7 +1,7 @@
 /**
- * An exact non-negative fraction in BigInt, for Prep quantities: Recipe amounts divided by batch
+ * An exact non-negative fraction in BigInt, for Recipe usage: Recipe amounts divided by batch
  * yields, added up across Products and Delivery Dates, with no floating point and no rounding
- * until the figure is shown.
+ * until the figure is shown. Stock and the Production Plan both count with it.
  */
 export class Ratio {
   readonly num: bigint;
@@ -21,6 +21,16 @@ export class Ratio {
     return new Ratio(BigInt(whole + fraction), BigInt(10) ** BigInt(fraction.length));
   }
 
+  /**
+   * A non-negative whole or decimal number, such as an Order quantity or a Demand that is a half
+   * (a Forecast median). Throws for a negative, non-finite or exponent-form number.
+   */
+  static fromNumber(value: number): Ratio {
+    const text = String(value);
+    if (!Number.isFinite(value) || value < 0 || text.includes("e")) throw new Error(`Not a non-negative decimal: ${text}`);
+    return Ratio.parse(text);
+  }
+
   plus(other: Ratio): Ratio {
     return new Ratio(this.num * other.den + other.num * this.den, this.den * other.den);
   }
@@ -32,6 +42,10 @@ export class Ratio {
   /** `other` must not be zero. */
   dividedBy(other: Ratio): Ratio {
     return new Ratio(this.num * other.den, this.den * other.num);
+  }
+
+  isGreaterThan(other: Ratio): boolean {
+    return this.num * other.den > other.num * this.den;
   }
 
   /** The smallest whole number not below this. */
@@ -47,6 +61,12 @@ export class Ratio {
     if (places === 0) return digits;
     const text = `${digits.slice(0, -places)}.${digits.slice(-places)}`;
     return fixed ? text : text.replace(/\.?0+$/, "");
+  }
+
+  /** Rounded up to `places` decimals, without trailing zeros: exact whenever it ends within them. */
+  formatUp(places: number): string {
+    const scale = BigInt(10) ** BigInt(places);
+    return new Ratio(new Ratio(this.num * scale, this.den).ceil(), scale).format(places);
   }
 }
 

@@ -3,7 +3,7 @@ import { createCustomer, createProduct, deactivateCustomer, deactivateProduct } 
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
 import type { RequestContext } from "../request-context";
-import { deleteOrder, findOrder, getOrder, listOrders, orderedTotals, orderHistory, saveOrder, type OrderInput } from ".";
+import { deleteOrder, deliveredQuantities, findOrder, getOrder, listOrders, orderedTotals, orderHistory, saveOrder, type OrderInput } from ".";
 
 /** An Organization with two Customers and three Products; contexts for each role. */
 async function bakery(slug = "bakery-a") {
@@ -414,5 +414,41 @@ describe("orders: Organization isolation", () => {
     expect(await getOrder(a.production, order.id)).toMatchObject({ lines: [{ quantity: 7 }] });
     expect(await orderHistory(a.production, order.id)).toHaveLength(1);
     expect(await listOrders(b.production, range)).toEqual([]);
+  });
+});
+
+describe("orders: delivered quantities", () => {
+  it("sums each Product's Order Lines per Delivery Date in the range, inactive Products included, for every role", async () => {
+    const b = await bakery();
+    const other = await bakery("bakery-b");
+    const order = (customerId: string, deliveryDate: string, lines: { productId: string; quantity: number }[]) =>
+      saveOrder(b.production, { customerId, deliveryDate, source: "phone", lines });
+    await order(b.fernwood.id, "2026-12-21", [{ productId: b.croissant.id, quantity: 99 }]); // before the range
+    await order(b.fernwood.id, "2026-12-22", [
+      { productId: b.croissant.id, quantity: 12 },
+      { productId: b.baguette.id, quantity: 5 },
+    ]);
+    await order(b.saltbush.id, "2026-12-22", [{ productId: b.croissant.id, quantity: 8 }]);
+    await order(b.saltbush.id, "2026-12-23", [{ productId: b.baguette.id, quantity: 3 }]);
+    await order(b.saltbush.id, "2026-12-24", [{ productId: b.croissant.id, quantity: 50 }]); // after the range
+    await deactivateProduct(b.admin, b.baguette.id);
+    await saveOrder(other.production, {
+      customerId: other.fernwood.id,
+      deliveryDate: "2026-12-22",
+      source: "phone",
+      lines: [{ productId: other.croissant.id, quantity: 40 }],
+    });
+
+    const delivered = await deliveredQuantities(b.baker, { from: "2026-12-22", to: "2026-12-23" });
+
+    // Croissant 12 + 8 = 20 on the 22nd; the baguette's 5 and 3 still count after it is deactivated.
+    expect(delivered).toHaveLength(3);
+    expect(delivered).toEqual(
+      expect.arrayContaining([
+        { deliveryDate: "2026-12-22", productId: b.croissant.id, quantity: 20 },
+        { deliveryDate: "2026-12-22", productId: b.baguette.id, quantity: 5 },
+        { deliveryDate: "2026-12-23", productId: b.baguette.id, quantity: 3 },
+      ]),
+    );
   });
 });

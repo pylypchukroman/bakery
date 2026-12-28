@@ -26,4 +26,13 @@ export {
 } from "./values";
 export { assertNotInRecipes, namesOfUsers, type RecipeUsers, whereUsed } from "./where-used";
 export { listRecipeComponents } from "./recipe-lines";
-export { recipeGraphWalk } from "./graph-walk";
+export {
+  getRecipeUsage,
+  type PrepPath,
+  type PrepPaths,
+  type ProductQuantity,
+  type RecipeUsage,
+  type StockItemQuantities,
+  type StockItemsPerUnit,
+} from "./recipe-usage";
+export { type BatchLine, listPrepsWithRecipes, type PrepWithRecipe } from "./preps-with-recipes";

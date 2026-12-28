@@ -2,9 +2,11 @@ import { sql } from "drizzle-orm";
 import { addDays } from "../dates";
 import { getDb } from "../db/client";
 import { listDemand, type DemandEntry } from "../demand";
-import { order, orderLine, stockCount, stockCountLine, stockItem } from "../db/schema";
-import { recipeGraphWalk } from "../recipes";
+import { stockCount, stockCountLine, stockItem } from "../db/schema";
+import { deliveredQuantities } from "../orders";
+import { getRecipeUsage, type ProductQuantity, type RecipeUsage, type StockItemQuantities } from "../recipes";
 import { ROLES } from "../organizations/roles";
+import { Ratio } from "../ratio";
 import { requireRole, type RequestContext } from "../request-context";
 import { onOrderBetween, receivedSinceCount } from "./arrivals";
 import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
@@ -13,17 +15,25 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 // can't disagree (ADR-0004, ADR-0005). For each Stock Item, at `today`:
 // - held: its latest Stock Count dated up to today, plus the Purchase Orders received after that
 //   count's date and up to today (arrivals.ts);
-// - used today: the Orders delivered after that count's date and up to today, through Recipes;
-// - up to the item's own last day ("until"): used today plus the Demand × Recipe of each Delivery
-//   Date from tomorrow to until, and held plus the open Purchase Orders expected from today to until.
+// - used today: the Orders delivered after that count's date and up to today, × Recipe usage;
+// - up to the item's own last day ("until"): used today plus the Demand × Recipe usage of each
+//   Delivery Date from tomorrow to until, and held plus the open Purchase Orders expected from today
+//   to until.
 //
-// Recipes: walked by the recipes module's recipeGraphWalk, which the Production Plan shares. A Product
-// Recipe is per unit; a Prep Recipe is a batch, so each of its lines counts line ÷ yield per kg, l or
-// piece of Prep used (lines are stored in the Prep's yield unit). The sums run in Postgres numeric. Dividing by a yield can give a repeating decimal, which Postgres carries
-// to at least 16 significant digits; usage is given both exactly and rounded once to the unit's
-// display decimals. Whether the Stock Item is short is decided before rounding.
+// Every figure is non-negative, as Ratio requires: counts and receipts are checked >= 0 in the
+// schema (so held is too); Recipe quantities, yields and Order quantities > 0; listDemand returns
+// only entries above 0. So used is never negative either, and Ratio.fromNumber throws on a negative
+// quantity rather than charge it.
+//
+// Counts, receipts and Purchase Orders are summed in Postgres. Usage is worked out here, exactly:
+// the delivered quantities (orders module) and Demand times each Product's exact Stock Item
+// quantity per unit (the recipes module's Recipe usage), rounded once to the unit's display
+// decimals. Whether the Stock Item is short is decided before rounding.
 
-/** One Stock Item's stock figures; numbers are Postgres numeric text, and mean nothing when `count` is null. */
+/** Decimals the "exact" usage is given to; a figure that doesn't end within them is rounded up. */
+const EXACT_PLACES = 20;
+
+/** One Stock Item's stock figures; numbers are decimal text, and mean nothing when `count` is null. */
 export type StockLevel = {
   stockItemId: string;
   name: string;
@@ -50,7 +60,7 @@ export type StockLevel = {
   heldAtUntil: string;
   /** Used today + Demand × Recipe from tomorrow to until, rounded to the unit's decimals… */
   usedToUntil: string;
-  /** …and exactly. */
+  /** …and exactly (rounded up at the 20th decimal when it doesn't end before). */
   usedToUntilExact: string;
   shortAtUntil: boolean;
 };
@@ -61,11 +71,12 @@ const DEMAND_CHUNK_DAYS = 60;
 /**
  * Every Stock Item of the Organization, by name, with its stock figures at `today` (the
  * Organization's date at `now`, which also decides each day's Order Cutoff). Figures run to
- * `untilByStockItem[id]`, or to `until` for items not listed. Every role may read it.
+ * `untilByStockItem[id]`, or to `until` for items not listed. Pass `usage` when the caller has
+ * already read Recipe usage, so it is read once. Every role may read it.
  */
 export async function listStockLevels(
   ctx: RequestContext,
-  input: { today: string; now: Date; until: string; untilByStockItem?: Map<string, string> },
+  input: { today: string; now: Date; until: string; untilByStockItem?: Map<string, string>; usage?: RecipeUsage },
 ): Promise<StockLevel[]> {
   requireRole(ctx, ...ROLES);
   const org = ctx.organizationId;
@@ -74,24 +85,9 @@ export async function listStockLevels(
   const lastDay = [until, ...windows.map((w) => w.until)].reduce((a, b) => (a > b ? a : b));
   // Future days charge Demand (Orders, or the Forecast while it is larger before the cutoff); today
   // and earlier charge the Orders delivered. Every Demand date is after today, so after any count.
-  const upcoming = (await demandBetween(ctx, addDays(today, 1), lastDay, now)).map((d) => ({
-    product_id: d.productId,
-    delivery_date: d.deliveryDate,
-    quantity: d.quantity,
-  }));
-  const decimals = sql`case ${stockItem.unit} ${sql.join(
-    Object.entries(UNIT_DECIMALS).map(([unit, places]) => sql`when ${unit}::stock_unit then ${places}::int`),
-    sql` `,
-  )} end`;
-
+  const upcoming = await demandBetween(ctx, addDays(today, 1), lastDay, now);
   const rows = await getDb().execute<Row>(sql`
-    with recursive ${recipeGraphWalk(org)},
-    per_unit as (
-      select product_id, stock_item_id, sum(factor) as per_unit
-      from walk where stock_item_id is not null
-      group by product_id, stock_item_id
-    ),
-    windows as (
+    with windows as (
       select ${stockItem.id} as stock_item_id, coalesce(w.until, ${until}::date) as until
       from ${stockItem}
       left join jsonb_to_recordset(${JSON.stringify(windows)}::jsonb) as w(stock_item_id text, until date)
@@ -107,36 +103,7 @@ export async function listStockLevels(
       order by ${stockCountLine.stockItemId}, ${stockCount.date} desc
     ),
     received as (${receivedSinceCount(org, sql`latest`, today)}),
-    on_order as (${onOrderBetween(org, today, sql`windows`)}),
-    delivered as (
-      select pu.stock_item_id, sum(${orderLine.quantity} * pu.per_unit) as used
-      from latest la
-      join per_unit pu on pu.stock_item_id = la.stock_item_id
-      join ${orderLine} on ${orderLine.productId} = pu.product_id and ${orderLine.organizationId} = ${org}
-      join ${order} on ${order.id} = ${orderLine.orderId} and ${order.organizationId} = ${org}
-      where ${order.deliveryDate} > la.date and ${order.deliveryDate} <= ${today}
-      group by pu.stock_item_id
-    ),
-    demand as (
-      select d.product_id, d.delivery_date, d.quantity
-      from jsonb_to_recordset(${JSON.stringify(upcoming)}::jsonb) as d(product_id text, delivery_date date, quantity numeric)
-    ),
-    upcoming as (
-      select pu.stock_item_id, sum(d.quantity * pu.per_unit) as used
-      from per_unit pu
-      join windows w on w.stock_item_id = pu.stock_item_id
-      join demand d on d.product_id = pu.product_id and d.delivery_date <= w.until
-      group by pu.stock_item_id
-    ),
-    used as (
-      select ${stockItem.id} as stock_item_id,
-             coalesce(dl.used, 0) as used_today,
-             coalesce(dl.used, 0) + coalesce(up.used, 0) as used_to_until
-      from ${stockItem}
-      left join delivered dl on dl.stock_item_id = ${stockItem.id}
-      left join upcoming up on up.stock_item_id = ${stockItem.id}
-      where ${stockItem.organizationId} = ${org}
-    )
+    on_order as (${onOrderBetween(org, today, sql`windows`)})
     select ${stockItem.id} as id, ${stockItem.name} as name, ${stockItem.kind} as kind,
            ${stockItem.unit} as unit, ${stockItem.active} as active,
            ${stockItem.preferredSupplierId} as supplier_id,
@@ -146,25 +113,58 @@ export async function listStockLevels(
            la.date::text as count_date,
            coalesce(rc.quantity, 0)::text as received,
            (la.quantity + coalesce(rc.quantity, 0))::text as held,
-           round(coalesce(u.used_today, 0), ${decimals})::text as used_today,
-           coalesce(u.used_today, 0) > la.quantity + coalesce(rc.quantity, 0) as short_today,
            w.until::text as until,
            coalesce(oo.quantity, 0)::text as on_order,
-           (la.quantity + coalesce(rc.quantity, 0) + coalesce(oo.quantity, 0))::text as held_at_until,
-           round(coalesce(u.used_to_until, 0), ${decimals})::text as used_to_until,
-           coalesce(u.used_to_until, 0)::text as used_to_until_exact,
-           coalesce(u.used_to_until, 0) > la.quantity + coalesce(rc.quantity, 0) + coalesce(oo.quantity, 0) as short_at_until
+           (la.quantity + coalesce(rc.quantity, 0) + coalesce(oo.quantity, 0))::text as held_at_until
     from ${stockItem}
     join windows w on w.stock_item_id = ${stockItem.id}
     left join latest la on la.stock_item_id = ${stockItem.id}
     left join received rc on rc.stock_item_id = ${stockItem.id}
     left join on_order oo on oo.stock_item_id = ${stockItem.id}
-    left join used u on u.stock_item_id = ${stockItem.id}
     where ${stockItem.organizationId} = ${org}
     order by ${stockItem.nameKey}
   `);
-  return rows.map(toLevel);
+
+  // Delivered Orders are read from the day after the earliest latest count that is before today.
+  const countDates = rows.flatMap((r) => (r.count_date !== null && r.count_date < today ? [r.count_date] : []));
+  const firstDelivered = countDates.length === 0 ? null : addDays(countDates.reduce((a, b) => (a < b ? a : b)), 1);
+  const [usage, delivered] = await Promise.all([
+    input.usage ?? getRecipeUsage(ctx),
+    firstDelivered === null ? [] : deliveredQuantities(ctx, { from: firstDelivered, to: today }),
+  ]);
+  // Delivered quantities and Demand entries share the { productId, deliveryDate, quantity } shape,
+  // so Recipe usage reads both as they come. Each distinct window is asked once.
+  const usedBetween = (entries: Dated[]) => {
+    const asked = new Map<string, StockItemQuantities>();
+    return (after: string, upTo: string): StockItemQuantities => {
+      const key = `${after}|${upTo}`;
+      let used = asked.get(key);
+      if (!used) {
+        used = usage.stockItemsUsed(entries.filter((e) => e.deliveryDate > after && e.deliveryDate <= upTo));
+        asked.set(key, used);
+      }
+      return used;
+    };
+  };
+  const deliveredBetween = usedBetween(delivered);
+  const upcomingBetween = usedBetween(upcoming);
+
+  return rows.map((row) => {
+    const usedToday = row.count_date === null ? Ratio.zero : (deliveredBetween(row.count_date, today).get(row.id) ?? Ratio.zero);
+    const usedToUntil = usedToday.plus(upcomingBetween(today, row.until).get(row.id) ?? Ratio.zero);
+    const places = UNIT_DECIMALS[row.unit];
+    return toLevel(row, {
+      usedToday: usedToday.format(places, { fixed: true }),
+      shortToday: row.held !== null && usedToday.isGreaterThan(Ratio.parse(row.held)),
+      usedToUntil: usedToUntil.format(places, { fixed: true }),
+      usedToUntilExact: usedToUntil.formatUp(EXACT_PLACES),
+      shortAtUntil: row.held_at_until !== null && usedToUntil.isGreaterThan(Ratio.parse(row.held_at_until)),
+    });
+  });
 }
+
+/** A quantity of a Product on a Delivery Date: a delivered quantity or a Demand entry. */
+type Dated = ProductQuantity & { deliveryDate: string };
 
 /** Demand from `from` to `to` at `now`, asked in chunks; nothing when the range is empty. */
 async function demandBetween(ctx: RequestContext, from: string, to: string, now: Date): Promise<DemandEntry[]> {
@@ -189,17 +189,14 @@ type Row = {
   count_date: string | null;
   received: string;
   held: string | null;
-  used_today: string;
-  short_today: boolean | null;
   until: string;
   on_order: string;
   held_at_until: string | null;
-  used_to_until: string;
-  used_to_until_exact: string;
-  short_at_until: boolean | null;
 };
 
-function toLevel(row: Row): StockLevel {
+type Usage = Pick<StockLevel, "usedToday" | "shortToday" | "usedToUntil" | "usedToUntilExact" | "shortAtUntil">;
+
+function toLevel(row: Row, usage: Usage): StockLevel {
   return {
     stockItemId: row.id,
     name: row.name,
@@ -212,13 +209,13 @@ function toLevel(row: Row): StockLevel {
     count: row.count_quantity === null || row.count_date === null ? null : { quantity: row.count_quantity, date: row.count_date },
     received: row.received,
     held: row.held ?? "0",
-    usedToday: row.used_today,
-    shortToday: row.short_today === true,
+    usedToday: usage.usedToday,
+    shortToday: usage.shortToday,
     until: row.until,
     onOrder: row.on_order,
     heldAtUntil: row.held_at_until ?? "0",
-    usedToUntil: row.used_to_until,
-    usedToUntilExact: row.used_to_until_exact,
-    shortAtUntil: row.short_at_until === true,
+    usedToUntil: usage.usedToUntil,
+    usedToUntilExact: usage.usedToUntilExact,
+    shortAtUntil: usage.shortAtUntil,
   };
 }
