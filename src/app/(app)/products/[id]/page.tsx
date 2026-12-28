@@ -8,11 +8,12 @@ import { StagesForm } from "@/components/stages-form";
 import { getProduct } from "@/server/catalog";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { getProductionSettings, getProductStages, listShifts } from "@/server/production";
+import { getProductionSettings, getProductStages } from "@/server/production";
 import { getProductRecipe, listRecipeComponents } from "@/server/recipes";
 import { ProductionSettingsForm } from "./production-settings-form";
 import { ProductRecipeForm } from "./recipe-form";
 import { saveProductStagesAction } from "../actions";
+import { activeShiftOptions } from "../../shift-options";
 
 /**
  * A Product's own page: the Recipe for one unit, as entered, and how the Production Plan makes it
@@ -85,7 +86,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
             daysBeforeOf="the Delivery Date"
             newType="shape"
             stages={stages}
-            shifts={(await listShifts(ctx)).filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
+            shifts={await activeShiftOptions(ctx)}
           />
         </>
       ) : (

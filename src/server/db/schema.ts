@@ -612,7 +612,7 @@ export const shift = pgTable(
 export const stageType = pgEnum("stage_type", STAGE_TYPES);
 
 /**
- * Production: one step of making a Product or a Prep (the owner, exactly one of them, as for
+ * Production: one part of making a Product or a Prep (the owner, exactly one of them, as for
  * Recipe lines), timed as `daysBefore` plus a Shift. A Product stage's work date is its Delivery
  * Date minus `daysBefore`. `position` keeps the order of the owner's stage list. Deleting the
  * owner deletes its stages; a Shift with stages can't be deleted.

@@ -14,7 +14,7 @@ import {
 } from "./values";
 
 /**
- * One step of making a Product or a Prep, timed as days before plus a Shift: a Product's days
+ * One part of making a Product or a Prep, timed as days before plus a Shift: a Product's days
  * before its Delivery Date, a Prep's days before the earliest stage of what uses it.
  */
 export type Stage = {
@@ -159,37 +159,4 @@ async function assertOwnPrep(db: Queryable, ctx: RequestContext, prepId: string)
     .from(prep)
     .where(and(eq(prep.id, prepId), eq(prep.organizationId, ctx.organizationId)));
   if (!row) throw new NotFoundError("Prep");
-}
-
-/**
- * The Shift deactivation guard: takes the production-setup lock, then refuses while any active
- * Product's or Prep's stages use the Shift, naming them by name. Call it in the same transaction
- * as the change, so no stage save can put a stage on the Shift in between.
- */
-export async function assertShiftUnused(tx: Tx, ctx: RequestContext, target: { id: string; name: string }) {
-  await lockProductionSetup(tx, ctx);
-  const onShift = and(eq(stage.organizationId, ctx.organizationId), eq(stage.shiftId, target.id));
-  const [products, preps] = await Promise.all([
-    tx
-      .selectDistinct({ name: product.name, nameKey: product.nameKey })
-      .from(stage)
-      .innerJoin(product, eq(product.id, stage.productId))
-      .where(and(onShift, eq(product.active, true))),
-    tx
-      .selectDistinct({ name: prep.name, nameKey: prep.nameKey })
-      .from(stage)
-      .innerJoin(prep, eq(prep.id, stage.prepId))
-      .where(and(onShift, eq(prep.active, true))),
-  ]);
-  const users = [...products, ...preps].sort((a, b) => (a.nameKey < b.nameKey ? -1 : a.nameKey > b.nameKey ? 1 : 0));
-  if (users.length > 0) {
-    throw new ValidationError(
-      `${target.name} is used by the stages of ${listNames(users.map((u) => u.name))}. Move those stages to another Shift first.`,
-    );
-  }
-}
-
-/** "A", "A and B", "A, B and C". */
-function listNames(names: string[]): string {
-  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

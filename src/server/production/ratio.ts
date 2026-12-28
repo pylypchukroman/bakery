@@ -34,6 +34,11 @@ export class Ratio {
     return new Ratio(this.num * other.den, this.den * other.num);
   }
 
+  /** The smallest whole number not below this. */
+  ceil(): bigint {
+    return (this.num + this.den - BigInt(1)) / this.den;
+  }
+
   /** Rounded half up to `places` decimals, without trailing zeros unless `fixed`: 3.6 → "3.6", or "3.60" fixed to 2. */
   format(places: number, { fixed = false }: { fixed?: boolean } = {}): string {
     const scale = BigInt(10) ** BigInt(places);

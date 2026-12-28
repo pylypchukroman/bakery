@@ -18,6 +18,7 @@ export {
   type ProductionPlan,
   type ProductPlanLine,
   type ScaledRecipeLine,
+  type Trays,
 } from "./plan";
 export { getProductionSettings, type ProductionSettings, setProductionSettings } from "./product-settings";
 export { getPrepStages, getProductStages, savePrepStages, saveProductStages, type Stage, type StageInput } from "./stages";

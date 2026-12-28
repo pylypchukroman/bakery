@@ -8,7 +8,9 @@ import { requirePageContext } from "@/server/page-context";
 import { saveProductStages, setProductionSettings } from "@/server/production";
 import { createProductWithRecipe, saveProductRecipe } from "@/server/recipes";
 import type { RequestContext } from "@/server/request-context";
-import { createWithRecipeForm, formNumber, formStages, type RecipeResult, saveRecipeForm, saveWholeListForm } from "../recipe-save";
+import { createWithRecipeForm, saveRecipeForm } from "../recipe-save";
+import { formNumber, formStages } from "../stage-form";
+import { type ListSaveResult, saveWholeListForm } from "../whole-list-save";
 
 /** null on success, otherwise a message to show next to the form. */
 export type ActionResult = string | null;
@@ -61,12 +63,12 @@ export async function removeProductAliasAction(_prev: ActionResult, form: FormDa
 }
 
 /** Saves every line of a Product's Recipe. */
-export async function saveProductRecipeAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
+export async function saveProductRecipeAction(_prev: ListSaveResult, form: FormData): Promise<ListSaveResult> {
   return saveRecipeForm(form, "/products", (ctx, id, lines) => saveProductRecipe(ctx, id, { lines }));
 }
 
 /** Saves a Product's whole stage list. */
-export async function saveProductStagesAction(_prev: RecipeResult, form: FormData): Promise<RecipeResult> {
+export async function saveProductStagesAction(_prev: ListSaveResult, form: FormData): Promise<ListSaveResult> {
   return saveWholeListForm(form, "/products", (ctx, id) => saveProductStages(ctx, id, { stages: formStages(form) }));
 }
 

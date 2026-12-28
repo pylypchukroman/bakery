@@ -124,7 +124,7 @@ describe("production: Shift times and order", () => {
     expect((await listShifts(admin)).map((s) => s.name)).toEqual(["Early", "Day", "Afternoon", "Night"]);
   });
 
-  it("refuses an order that leaves out, repeats or adds a Shift, keeping the old order", async () => {
+  it("refuses an order that leaves out or repeats a Shift, and reads an unknown id as not found, keeping the old order", async () => {
     const admin = await bakery();
     const day = await createShift(admin, { name: "Day", startTime: "06:00", endTime: "14:00" });
     const night = await createShift(admin, { name: "Night", startTime: "22:00", endTime: "06:00" });
@@ -132,7 +132,7 @@ describe("production: Shift times and order", () => {
 
     await expect(reorderShifts(admin, [night.id])).rejects.toThrow(message);
     await expect(reorderShifts(admin, [night.id, night.id])).rejects.toThrow(message);
-    await expect(reorderShifts(admin, [night.id, day.id, "no-such-shift"])).rejects.toThrow(message);
+    await expect(reorderShifts(admin, [night.id, day.id, "no-such-shift"])).rejects.toThrow(NotFoundError);
     expect((await listShifts(admin)).map((s) => s.name)).toEqual(["Day", "Night"]);
   });
 });
@@ -190,7 +190,7 @@ describe("production: Shift tenant isolation", () => {
     await expect(setShiftTimes(ctxB, day.id, { startTime: "01:00", endTime: "02:00" })).rejects.toThrow(NotFoundError);
     await expect(deactivateShift(ctxB, day.id)).rejects.toThrow(NotFoundError);
     await expect(reactivateShift(ctxB, day.id)).rejects.toThrow(NotFoundError);
-    await expect(reorderShifts(ctxB, [day.id])).rejects.toThrow(ValidationError);
+    await expect(reorderShifts(ctxB, [day.id])).rejects.toThrow(NotFoundError);
     expect(await getShift(ctxA, day.id)).toEqual(day);
 
     expect(await createShift(ctxB, { name: "day", startTime: "07:00", endTime: "15:00" })).toMatchObject({ name: "day" });

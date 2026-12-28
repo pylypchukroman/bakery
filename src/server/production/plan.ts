@@ -6,7 +6,19 @@ import { listDemand } from "../demand";
 import { ValidationError } from "../errors";
 import { getOrderCutoff, getOrganization } from "../organizations";
 import { requireRole, type RequestContext } from "../request-context";
-import { loadPrepGraph, prepLines, prepLookaheadDays, prepsWithoutStages, type PlannedPieces, type PrepPlanLine } from "./prep-plan";
+import {
+  groupBy,
+  loadPrepGraph,
+  maxLeadDays,
+  prepLines,
+  prepLookaheadDays,
+  prepsInsidePrepsWithoutStages,
+  prepsWithoutStages,
+  type PlannedPieces,
+  type PrepPlanLine,
+} from "./prep-plan";
+import { Ratio } from "./ratio";
+import { listShifts } from "./shifts";
 import { MAX_STAGE_DAYS_BEFORE, PRODUCTION_READ_ROLES, type StageType } from "./values";
 
 export type { PrepPlanLine, ScaledRecipeLine } from "./prep-plan";
@@ -20,13 +32,16 @@ export type ProductPlanLine = {
   note: string | null;
   /** Pieces: Demand plus the Production Buffer, rounded up. */
   quantity: number;
-  /** When the Product has pieces per tray: how many trays, and the pieces on the last (full when it divides evenly). */
-  trays: { count: number; perTray: number; lastTray: number } | null;
+  /** When the Product has pieces per tray, its trays; otherwise null. */
+  trays: Trays | null;
   /** The Delivery Dates this work is for. */
   deliveryDates: string[];
   /** Whether the Order Cutoff has passed for every Delivery Date behind it; otherwise it includes Forecast. */
   final: boolean;
 };
+
+/** How many trays, the pieces per tray, and the pieces on the last (full when it divides evenly). */
+export type Trays = { count: number; perTray: number; lastTray: number };
 
 /** A line on a bench sheet: a Product stage's pieces, or a Prep stage's quantity and scaled Recipe. */
 export type PlanLine = ProductPlanLine | PrepPlanLine;
@@ -46,12 +61,20 @@ export type PlanShift = {
 };
 
 /**
- * Something the plan can't see, so plans nowhere: an active Product with Demand but no stages, or
- * an active Prep such a Product's Recipe needs that has no stages.
+ * Something the plan can't see, so plans nowhere: an active Product with Demand but no stages, an
+ * active Prep in such a Product's Recipe that has no stages, or an active Prep with stages that is
+ * reached only through such a Prep, so can't be timed.
  */
 export type PlanWarning =
   | { kind: "product_without_stages"; productId: string; name: string }
-  | { kind: "prep_without_stages"; prepId: string; name: string };
+  | { kind: "prep_without_stages"; prepId: string; name: string }
+  | {
+      kind: "prep_inside_prep_without_stages";
+      prepId: string;
+      name: string;
+      /** The outermost Prep without stages on the way to it, which keeps it from being timed. */
+      withoutStages: { prepId: string; name: string };
+    };
 
 export type ProductionPlan = {
   workDate: string;
@@ -94,11 +117,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
   const db = getDb();
   const org = ctx.organizationId;
   const [shifts, stages, graph, { timezone }, cutoff, products] = await Promise.all([
-    db
-      .select({ shiftId: shift.id, name: shift.name, startTime: shift.startTime, endTime: shift.endTime })
-      .from(shift)
-      .where(and(eq(shift.organizationId, org), eq(shift.active, true)))
-      .orderBy(asc(shift.sortOrder), asc(shift.nameKey)),
+    listShifts(ctx),
     db
       .select({
         productId: product.id,
@@ -106,12 +125,14 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
         type: stage.type,
         daysBefore: stage.daysBefore,
         shiftId: stage.shiftId,
+        shiftActive: shift.active,
         note: stage.note,
         bufferPercent: product.productionBufferPercent,
         piecesPerTray: product.piecesPerTray,
       })
       .from(stage)
       .innerJoin(product, eq(product.id, stage.productId))
+      .innerJoin(shift, eq(shift.id, stage.shiftId))
       .where(and(eq(stage.organizationId, org), eq(product.active, true)))
       .orderBy(asc(product.nameKey), asc(stage.position)),
     loadPrepGraph(db, org),
@@ -124,20 +145,19 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .orderBy(asc(product.nameKey)),
   ]);
   const wallClock = nowIn(timezone, now);
+  // Each Product's largest days before among its stages on the plan (on active Shifts).
   const productLeadDays = new Map<string, number>();
-  for (const s of stages) productLeadDays.set(s.productId, Math.max(productLeadDays.get(s.productId) ?? 0, s.daysBefore));
+  for (const [productId, own] of groupBy(stages, (s) => s.productId)) {
+    const lead = maxLeadDays(own);
+    if (lead !== undefined) productLeadDays.set(productId, lead);
+  }
   const lookahead = Math.min(MAX_LOOKAHEAD_DAYS, Math.max(MAX_STAGE_DAYS_BEFORE, prepLookaheadDays(graph, productLeadDays)));
   const demand = await listDemand(ctx, { from: workDate, to: addDays(workDate, lookahead) }, now);
 
   const demandOf = new Map(demand.map((d) => [`${d.productId}|${d.deliveryDate}`, d.quantity]));
-  const plan: PlanShift[] = shifts.map((s) => ({
-    ...s,
-    startTime: s.startTime.slice(0, 5),
-    endTime: s.endTime.slice(0, 5),
-    mix: [],
-    shape: [],
-    bake: [],
-  }));
+  const plan: PlanShift[] = shifts
+    .filter((s) => s.active)
+    .map((s) => ({ shiftId: s.id, name: s.name, startTime: s.startTime, endTime: s.endTime, mix: [], shape: [], bake: [] }));
   const byShift = new Map(plan.map((s) => [s.shiftId, s]));
   // Prep lines first on each sheet, then the Product lines.
   const bufferOf = new Map(stages.map((s) => [s.productId, s.bufferPercent]));
@@ -179,23 +199,24 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .filter((p) => withDemand.has(p.productId) && !staged.has(p.productId))
       .map((p) => ({ kind: "product_without_stages" as const, ...p })),
     ...prepsWithoutStages(graph, withDemand).map((p) => ({ kind: "prep_without_stages" as const, ...p })),
+    ...prepsInsidePrepsWithoutStages(graph, withDemand).map((p) => ({ kind: "prep_inside_prep_without_stages" as const, ...p })),
   ];
   return { workDate, shifts: plan, warnings };
 }
 
 /**
- * ceil(Demand × (1 + buffer %)) in whole pieces, in integer arithmetic so 30 × 1.1 is 33, not 34.
- * Demand is whole or a half (a Forecast median); the buffer has at most one decimal.
+ * ceil(Demand × (1 + buffer %)) in whole pieces, in exact arithmetic so 30 × 1.1 is 33, not 34.
+ * Demand is whole or a half (a Forecast median); the buffer is a stored decimal.
  */
 function withBuffer(demand: number, bufferPercent: string): number {
-  const demandHundredths = Math.round(demand * 100);
-  const factorThousandths = 1000 + Math.round(Number(bufferPercent) * 10);
-  const scale = 100 * 1000;
-  return Math.floor((demandHundredths * factorThousandths + scale - 1) / scale);
+  const factor = Ratio.parse(bufferPercent).plus(HUNDRED).dividedBy(HUNDRED);
+  return Number(Ratio.parse(String(demand)).times(factor).ceil());
 }
 
+const HUNDRED = new Ratio(BigInt(100));
+
 /** 47 pieces at 12 a tray: 4 trays, the last with 11. */
-function trays(pieces: number, perTray: number): { count: number; perTray: number; lastTray: number } {
+function trays(pieces: number, perTray: number): Trays {
   const count = Math.ceil(pieces / perTray);
   return { count, perTray, lastTray: pieces - (count - 1) * perTray };
 }

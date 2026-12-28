@@ -12,7 +12,7 @@ import { MAX_STAGE_DAYS_BEFORE, MAX_STAGE_NOTE_LENGTH, STAGE_TYPE_NAMES, STAGE_T
 type SaveStagesAction = (previous: string[] | null, form: FormData) => Promise<string[] | null>;
 
 type StageRow = { key: number; type: string; daysBefore: string; shiftId: string; note: string };
-type ShiftOption = { id: string; name: string };
+export type ShiftOption = { id: string; name: string };
 
 /**
  * A Product's or Prep's whole ordered stage list, saved with one Save: add, reorder, change and

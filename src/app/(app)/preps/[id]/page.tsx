@@ -7,8 +7,9 @@ import { StageTable } from "@/components/stage-table";
 import { StagesForm } from "@/components/stages-form";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { requirePageContext } from "@/server/page-context";
-import { getPrepStages, listShifts } from "@/server/production";
+import { getPrepStages } from "@/server/production";
 import { formatYield, getPrep, getPrepRecipe, listRecipeComponents } from "@/server/recipes";
+import { activeShiftOptions } from "../../shift-options";
 import { savePrepStagesAction } from "../actions";
 import { PrepRecipeForm } from "./recipe-form";
 
@@ -67,7 +68,7 @@ export default async function PrepPage({ params }: PageProps<"/preps/[id]">) {
       <h2>Stages</h2>
       <p className="text-muted-foreground">
         Each stage counts back from the earliest stage of whatever uses this Prep: its days before that, in its Shift.
-        Mix, Laminate and Other go on the mix sheet with the exact quantity every Product and Prep using it needs, and
+        Mix, Laminate and Other go on the mix sheet with the exact quantity the planned Products and Preps use, and
         its Recipe scaled to that.
       </p>
       {canEdit ? (
@@ -78,7 +79,7 @@ export default async function PrepPage({ params }: PageProps<"/preps/[id]">) {
           daysBeforeOf="the earliest stage of what uses it"
           newType="mix"
           stages={stages}
-          shifts={(await listShifts(ctx)).filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
+          shifts={await activeShiftOptions(ctx)}
         />
       ) : (
         <StageTable stages={stages} />

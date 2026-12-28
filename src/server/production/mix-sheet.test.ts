@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createCustomer, createProduct } from "../catalog";
+import { createCustomer, createProduct, deactivateProduct, reactivateProduct } from "../catalog";
 import { createOrganizationWithAdmin } from "../organizations";
 import { saveOrder } from "../orders";
-import { createPrepWithRecipe, saveProductRecipe } from "../recipes";
+import { createPrepWithRecipe, deactivatePrep, reactivatePrep, saveProductRecipe } from "../recipes";
 import type { RequestContext } from "../request-context";
 import { createStockItem } from "../stock";
-import { createShift, getProductionPlan, savePrepStages, saveProductStages, setProductionSettings } from ".";
+import { createShift, deactivateShift, getProductionPlan, savePrepStages, saveProductStages, setProductionSettings } from ".";
 
 // Every date here is in 2026 in Australia/Sydney, on daylight time (UTC+11) until 5 April:
 // Sun 1 Mar, Mon 2, Tue 3, Wed 4, Thu 5, Fri 6. The Order Cutoff is the default: 1 day before
@@ -252,6 +252,60 @@ describe("production: Prep timing at the edges", () => {
     ]);
   });
 
+  it("stages on an inactive Shift don't count when timing Preps: the dough counts back from the earliest stage on the plan", async () => {
+    const { admin, night, dough, croissant, order } = await laminationBakery();
+    const early = await createShift(admin, { name: "Early", startTime: "03:00", endTime: "09:00" });
+    await saveProductStages(admin, croissant.id, {
+      stages: [
+        { type: "proof", daysBefore: 3, shiftId: early.id, note: "" },
+        { type: "shape", daysBefore: 1, shiftId: night.id, note: "" },
+        { type: "bake", daysBefore: 0, shiftId: night.id, note: "" },
+      ],
+    });
+    // Early is deactivated while Croissant is inactive; Croissant comes back, Early doesn't.
+    await deactivateProduct(admin, croissant.id);
+    await deactivateShift(admin, early.id);
+    await reactivateProduct(admin, croissant.id);
+    await order("2026-03-05", [{ productId: croissant.id, quantity: 30 }]);
+
+    // The proof on Early is off the plan, so Thursday's croissants start with shaping Wednesday
+    // Night, and their dough is laminated Tuesday on Day, not counted back from Monday's proof.
+    const doughDates = [];
+    for (const workDate of ["2026-03-01", "2026-03-02", "2026-03-03"]) {
+      const plan = await getProductionPlan(admin, workDate, MONDAY_9AM);
+      if (plan.shifts.some((s) => s.mix.some((l) => l.kind === "prep" && l.prepId === dough.id))) doughDates.push(workDate);
+    }
+    expect(doughDates).toEqual(["2026-03-03"]);
+  });
+
+  it("a Prep stage on an inactive Shift doesn't count when timing the Preps inside it", async () => {
+    const { admin, day, levain, dough, croissant, pain, order } = await laminationBakery();
+    const early = await createShift(admin, { name: "Early", startTime: "03:00", endTime: "09:00" });
+    await savePrepStages(admin, dough.id, {
+      stages: [
+        { type: "mix", daysBefore: 3, shiftId: early.id, note: "" },
+        { type: "laminate", daysBefore: 1, shiftId: day.id, note: "" },
+      ],
+    });
+    // Early is deactivated while the dough is out of every Recipe and inactive; the dough comes back, Early doesn't.
+    await saveProductRecipe(admin, croissant.id, { lines: [] });
+    await saveProductRecipe(admin, pain.id, { lines: [] });
+    await deactivatePrep(admin, dough.id);
+    await deactivateShift(admin, early.id);
+    await reactivatePrep(admin, dough.id);
+    await saveProductRecipe(admin, croissant.id, { lines: [prepLine(dough.id, "80")] });
+    await order("2026-03-05", [{ productId: croissant.id, quantity: 30 }]);
+
+    // Shaped Wednesday, laminated Tuesday on Day; the mix on Early is off the plan, so the levain
+    // is mixed 1 day before the lamination, Monday Night, not counted back from the Early mix.
+    const levainDates = [];
+    for (const workDate of ["2026-02-27", "2026-02-28", "2026-03-01", "2026-03-02"]) {
+      const plan = await getProductionPlan(admin, workDate, MONDAY_9AM);
+      if (plan.shifts.some((s) => s.mix.some((l) => l.kind === "prep" && l.prepId === levain.id))) levainDates.push(workDate);
+    }
+    expect(levainDates).toEqual(["2026-03-02"]);
+  });
+
   it("a Prep's Mix, Laminate and Other stages go on the mix sheet, Shape and Proof on the shape sheet, Bake and Finish on the bake sheet", async () => {
     const { admin, day, dough, croissant, order } = await laminationBakery();
     const types = ["mix", "laminate", "shape", "proof", "bake", "finish", "other"] as const;
@@ -300,6 +354,25 @@ describe("production: Prep warnings", () => {
     expect(wednesday.warnings).toEqual([{ kind: "prep_without_stages", prepId: cream.id, name: "Almond cream" }]);
     expect(wednesday.shifts[0].mix).toMatchObject([{ name: "Croissant dough", quantity: "0.8", deliveryDates: ["2026-03-05"] }]);
     expect(wednesday.shifts.flatMap((s) => s.mix.map((l) => l.name))).toEqual(["Croissant dough"]);
+  });
+
+  it("a Prep with stages inside a Prep without stages isn't planned, and the warning names the Prep in the way", async () => {
+    const { admin, levain, dough, croissant, order } = await laminationBakery();
+    await savePrepStages(admin, dough.id, { stages: [] });
+    await order("2026-03-05", [{ productId: croissant.id, quantity: 30 }]);
+
+    // The dough can't be timed, so neither can the levain inside it, though the levain has stages.
+    const monday = await getProductionPlan(admin, "2026-03-02", MONDAY_9AM);
+    expect(monday.warnings).toEqual([
+      { kind: "prep_without_stages", prepId: dough.id, name: "Croissant dough" },
+      {
+        kind: "prep_inside_prep_without_stages",
+        prepId: levain.id,
+        name: "Levain",
+        withoutStages: { prepId: dough.id, name: "Croissant dough" },
+      },
+    ]);
+    expect(monday.shifts.flatMap((s) => s.mix)).toEqual([]);
   });
 });
 

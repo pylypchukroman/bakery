@@ -71,9 +71,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
         <div role="status" data-print="hide" className="flex flex-col gap-1">
           {plan.warnings.map((w) => (
             <StatusText key={warningKey(w)} tone="warning">
-              {w.kind === "product_without_stages"
-                ? `${w.name} has Demand but no stages, so the plan makes it nowhere.`
-                : `${w.name} is needed but has no stages, so the plan mixes it nowhere.`}
+              {warningText(w)}
             </StatusText>
           ))}
         </div>
@@ -103,7 +101,7 @@ function ShiftSheets({ date, shift }: { date: string; shift: PlanShift }) {
         </h2>
         <PrintShiftButton shiftName={shift.name} />
       </div>
-      {shift.mix.length > 0 && <Sheet title="Mix sheet" lines={shift.mix} />}
+      <Sheet title="Mix sheet" lines={shift.mix} />
       <Sheet title="Shape sheet" lines={shift.shape} />
       <Sheet title="Bake sheet" lines={shift.bake} />
     </section>
@@ -140,8 +138,8 @@ function Sheet({ title, lines }: { title: string; lines: PlanLine[] }) {
                 <TableCell>{STAGE_TYPE_NAMES[line.stageType]}</TableCell>
                 <TableCell className="text-right tabular-nums">{line.quantity}</TableCell>
                 <TableCell className="tabular-nums">{traysText(line)}</TableCell>
-                <TableCell>{line.deliveryDates.map(dayLabel).join(", ")}</TableCell>
-                <TableCell>{line.final ? "Final" : "Includes Forecast"}</TableCell>
+                <TableCell>{deliveryDatesText(line)}</TableCell>
+                <TableCell>{statusText(line)}</TableCell>
                 <TableCell>{line.note}</TableCell>
               </TableRow>
             ))}
@@ -164,7 +162,7 @@ function PrepLine({ line }: { line: PrepPlanLine }) {
           {line.quantity} {line.unit}
         </span>{" "}
         <span className="text-muted-foreground tabular-nums">≈ {line.batches} batches</span> · For{" "}
-        {line.deliveryDates.map(dayLabel).join(", ")} · {line.final ? "Final" : "Includes Forecast"}
+        {deliveryDatesText(line)} · {statusText(line)}
         {line.note && <> · {line.note}</>}
       </p>
       {line.recipe.length === 0 ? (
@@ -194,7 +192,35 @@ function PrepLine({ line }: { line: PrepPlanLine }) {
 }
 
 function warningKey(w: PlanWarning): string {
-  return w.kind === "product_without_stages" ? `product:${w.productId}` : `prep:${w.prepId}`;
+  switch (w.kind) {
+    case "product_without_stages":
+      return `product:${w.productId}`;
+    case "prep_without_stages":
+      return `prep:${w.prepId}`;
+    case "prep_inside_prep_without_stages":
+      return `prep:${w.prepId}:inside:${w.withoutStages.prepId}`;
+  }
+}
+
+function warningText(w: PlanWarning): string {
+  switch (w.kind) {
+    case "product_without_stages":
+      return `${w.name} has Demand but no stages, so the plan makes it nowhere.`;
+    case "prep_without_stages":
+      return `${w.name} is used in a planned Product's Recipe but has no stages, so the plan mixes it nowhere.`;
+    case "prep_inside_prep_without_stages":
+      return `${w.name} isn't planned: ${w.withoutStages.name}, which uses it, has no stages.`;
+  }
+}
+
+/** The Delivery Dates a line is for, as day labels. */
+function deliveryDatesText(line: PlanLine): string {
+  return line.deliveryDates.map(dayLabel).join(", ");
+}
+
+/** "Final" once the Order Cutoff has passed for every Delivery Date behind the line, else "Includes Forecast". */
+function statusText(line: PlanLine): string {
+  return line.final ? "Final" : "Includes Forecast";
 }
 
 /** "4 trays, last tray 11", "4 trays" when they're all full, or nothing without pieces per tray. */

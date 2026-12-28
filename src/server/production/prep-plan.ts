@@ -2,21 +2,23 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { addDays } from "../dates";
 import type { Queryable } from "../db/client";
-import { prep, recipeLine, stage, stockItem } from "../db/schema";
+import { prep, recipeLine, shift, stage, stockItem } from "../db/schema";
+import { nameOrder } from "../catalog/names";
 import { recipeGraphWalk } from "../recipes";
 import { UNIT_DECIMALS, type StockUnit } from "../stock/values";
 import { Ratio } from "./ratio";
 import type { StageType } from "./values";
 
-// The Prep side of the Production Plan. A Prep's need comes from walking the Recipe graph (the
+// The Prep side of the Production Plan. A Prep's planned quantity comes from walking the Recipe graph (the
 // walk Stock on Hand shares) from each Product's planned pieces for a Delivery Date. Its stages
 // count back from the earliest stage of what uses it: for a Product, its Delivery Date minus its
-// largest days before; for a Prep, that Prep's own earliest stage, the same rule one step up. So
+// largest days before; for a Prep, that Prep's own earliest stage, the same rule one level up. So
 // a Prep reached through Preps P1…Pk from a Product delivered on D has its stage s on
 //   D − (Product's largest days before) − Σ (each Pi's largest days before) − s's days before.
 // Only the date matters for that count: a Prep stage's work date is its user's earliest date minus
-// its days before, whatever Shift the user's earliest stage is on. A path through an inactive Prep
-// or a Prep without stages can't be timed, so the Preps beyond it aren't planned from that path.
+// its days before, whatever Shift the user's earliest stage is on. Stages on inactive Shifts are off
+// the plan, so they count for nothing here. A path through an inactive Prep or a Prep without stages
+// on the plan can't be timed, so the Preps beyond it aren't planned from that path.
 
 /** One Prep stage's work on the plan: how much to make, in the Prep's yield unit, and its Recipe scaled to that. */
 export type PrepPlanLine = {
@@ -25,7 +27,7 @@ export type PrepPlanLine = {
   name: string;
   stageType: StageType;
   note: string | null;
-  /** Exact, never rounded up: what every Product (and Prep) using it needs, shown to the unit's decimals. */
+  /** Exact, never rounded up: how much of it the planned Products (and Preps) use, shown to the unit's decimals. */
   quantity: string;
   unit: StockUnit;
   /** ≈ batches: quantity ÷ the Recipe's yield, to one decimal. */
@@ -45,7 +47,15 @@ export type ScaledRecipeLine = {
 };
 
 type PrepRow = { prepId: string; name: string; nameKey: string; yieldQuantity: string; yieldUnit: StockUnit; active: boolean };
-type PrepStageRow = { prepId: string; type: StageType; daysBefore: number; shiftId: string; note: string | null; position: number };
+type PrepStageRow = {
+  prepId: string;
+  type: StageType;
+  daysBefore: number;
+  shiftId: string;
+  shiftActive: boolean;
+  note: string | null;
+  position: number;
+};
 type WalkRow = { productId: string; prepId: string; amount: Ratio; via: string[] };
 type RecipeRow = { prepId: string; componentKind: "stock_item" | "prep"; componentId: string; name: string; unit: StockUnit; quantity: string };
 
@@ -77,10 +87,12 @@ export async function loadPrepGraph(db: Queryable, organizationId: string): Prom
         type: stage.type,
         daysBefore: stage.daysBefore,
         shiftId: stage.shiftId,
+        shiftActive: shift.active,
         note: stage.note,
         position: stage.position,
       })
       .from(stage)
+      .innerJoin(shift, eq(shift.id, stage.shiftId))
       .where(and(eq(stage.organizationId, organizationId), sql`${stage.prepId} is not null`))
       .orderBy(asc(stage.position)),
     db
@@ -129,28 +141,38 @@ export async function loadPrepGraph(db: Queryable, organizationId: string): Prom
   };
 }
 
-/** A Prep's largest days before among its stages: how far its earliest stage is before what uses it. */
-function leadDays(graph: PrepGraph, prepId: string): number {
-  return Math.max(...(graph.stages.get(prepId) ?? []).map((s) => s.daysBefore));
+/**
+ * A Prep's largest days before among its stages on active Shifts: how far its earliest stage on
+ * the plan is before what uses it. Undefined when none of its stages is on the plan.
+ */
+function leadDays(graph: PrepGraph, prepId: string): number | undefined {
+  return maxLeadDays(graph.stages.get(prepId) ?? []);
 }
 
-/** Whether every Prep on the way to a path's Prep is active and has stages, so the path can be timed. */
+/** The largest days before among stages on active Shifts (stages on inactive ones are off the plan), or undefined. */
+export function maxLeadDays(stages: { daysBefore: number; shiftActive: boolean }[]): number | undefined {
+  const onPlan = stages.filter((s) => s.shiftActive).map((s) => s.daysBefore);
+  return onPlan.length === 0 ? undefined : Math.max(...onPlan);
+}
+
+/** Whether every Prep on the way to a path's Prep is active and has stages on the plan, so the path can be timed. */
 function timeable(graph: PrepGraph, path: WalkRow): boolean {
-  return path.via.every((id) => graph.preps.get(id)?.active && graph.stages.has(id));
+  return path.via.every((id) => graph.preps.get(id)?.active && leadDays(graph, id) !== undefined);
 }
 
-/** Days from a Product's earliest stage back to a path's Prep's earliest stage. */
-function pathLeadDays(graph: PrepGraph, path: WalkRow): number {
-  return [...path.via, path.prepId].reduce((days, id) => days + leadDays(graph, id), 0);
+/** Days from a Product's earliest stage back to the earliest stage of the Prep the path ends at, through the Preps on the way. */
+function viaLeadDays(graph: PrepGraph, path: WalkRow): number {
+  return path.via.reduce((days, id) => days + (leadDays(graph, id) ?? 0), 0);
 }
 
-/** The furthest ahead a Product with these largest days before needs Demand looked at for its Preps. */
+/** How far ahead of the work date Demand is read so that Products with these largest days before plan all their Preps. */
 export function prepLookaheadDays(graph: PrepGraph, productLeadDays: Map<string, number>): number {
   let most = 0;
   for (const [productId, lead] of productLeadDays) {
     for (const path of graph.paths.get(productId) ?? []) {
-      if (graph.preps.get(path.prepId)?.active && graph.stages.has(path.prepId) && timeable(graph, path)) {
-        most = Math.max(most, lead + pathLeadDays(graph, path));
+      const own = leadDays(graph, path.prepId);
+      if (graph.preps.get(path.prepId)?.active && own !== undefined && timeable(graph, path)) {
+        most = Math.max(most, lead + viaLeadDays(graph, path) + own);
       }
     }
   }
@@ -177,7 +199,7 @@ export function prepLines(
     const earliest = addDays(p.deliveryDate, -p.leadDays);
     for (const path of graph.paths.get(p.productId) ?? []) {
       if (!graph.preps.get(path.prepId)?.active || !timeable(graph, path)) continue;
-      const userEarliest = addDays(earliest, -path.via.reduce((days, id) => days + leadDays(graph, id), 0));
+      const userEarliest = addDays(earliest, -viaLeadDays(graph, path));
       for (const s of graph.stages.get(path.prepId) ?? []) {
         if (!activeShifts.has(s.shiftId) || addDays(userEarliest, -s.daysBefore) !== workDate) continue;
         const key = `${path.prepId}|${s.position}`;
@@ -191,7 +213,7 @@ export function prepLines(
   }
   return [...building.values()]
     .map((b) => ({ ...b, prep: graph.preps.get(b.prepId) as PrepRow }))
-    .sort((a, b) => compare(a.prep.nameKey, b.prep.nameKey) || a.stage.position - b.stage.position)
+    .sort((a, b) => nameOrder(a.prep, b.prep) || a.stage.position - b.stage.position)
     .map(({ prep: p, stage: s, quantity, deliveryDates, final }) => {
       const batches = quantity.dividedBy(Ratio.parse(p.yieldQuantity));
       return {
@@ -232,15 +254,42 @@ export function prepsWithoutStages(graph: PrepGraph, productIds: Iterable<string
       if (path.via.every((id) => graph.preps.get(id)?.active)) found.set(p.prepId, p);
     }
   }
-  return [...found.values()].sort((a, b) => compare(a.nameKey, b.nameKey)).map((p) => ({ prepId: p.prepId, name: p.name }));
+  return [...found.values()].sort((a, b) => nameOrder(a, b)).map(named);
 }
 
-function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
+/**
+ * Active Preps with stages that the Recipe graph reaches from these Products only through an
+ * active Prep without stages, so they can't be timed from that path: each with the outermost such
+ * Prep in the way; by name, then by the Prep in the way.
+ */
+export function prepsInsidePrepsWithoutStages(
+  graph: PrepGraph,
+  productIds: Iterable<string>,
+): { prepId: string; name: string; withoutStages: { prepId: string; name: string } }[] {
+  const found = new Map<string, { prep: PrepRow; blocker: PrepRow }>();
+  for (const productId of productIds) {
+    for (const path of graph.paths.get(productId) ?? []) {
+      const p = graph.preps.get(path.prepId);
+      if (!p?.active || !graph.stages.has(path.prepId)) continue;
+      if (!path.via.every((id) => graph.preps.get(id)?.active)) continue;
+      const blockerId = path.via.find((id) => !graph.stages.has(id));
+      if (blockerId === undefined) continue;
+      const blocker = graph.preps.get(blockerId) as PrepRow;
+      found.set(`${p.prepId}|${blockerId}`, { prep: p, blocker });
+    }
+  }
+  return [...found.values()]
+    .sort((a, b) => nameOrder(a.prep, b.prep) || nameOrder(a.blocker, b.blocker))
+    .map(({ prep: p, blocker }) => ({ ...named(p), withoutStages: named(blocker) }));
+}
+
+function named(p: PrepRow): { prepId: string; name: string } {
+  return { prepId: p.prepId, name: p.name };
+}
+
+export function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
   return groups;
 }
 
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}

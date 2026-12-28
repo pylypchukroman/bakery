@@ -3,10 +3,11 @@ import { getDb } from "../db/client";
 import { product } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { trimDecimal } from "../recipes/decimals";
+import { Dec, parseQuantity } from "../stock/decimals";
 import { requireRole, type RequestContext } from "../request-context";
 import { PRODUCTION_READ_ROLES } from "./values";
 
-/** How the Production Plan makes a Product: the Production Buffer and the tray size for the bake sheet. */
+/** How the Production Plan makes a Product: the Production Buffer and the pieces per tray for the bake sheet. */
 export type ProductionSettings = {
   /** The Production Buffer, a percentage of Demand made on top of it: "0" to "100", at most one decimal. */
   productionBufferPercent: string;
@@ -15,6 +16,8 @@ export type ProductionSettings = {
 };
 
 const MAX_PIECES_PER_TRAY = 999;
+
+const MAX_BUFFER_PERCENT = Dec.parse("100");
 
 const columns = { productionBufferPercent: product.productionBufferPercent, piecesPerTray: product.piecesPerTray };
 
@@ -55,12 +58,9 @@ export async function setProductionSettings(
 
 /** "7.50" → "7.5"; null unless a plain number from 0 to 100 with at most one decimal. */
 function parseBuffer(raw: string): string | null {
-  const match = /^(\d{1,3})(?:\.(\d+))?$/.exec(raw.trim());
-  if (!match) return null;
-  const fraction = (match[2] ?? "").replace(/0+$/, "");
-  if (fraction.length > 1) return null;
-  const value = `${Number(match[1])}${fraction ? `.${fraction}` : ""}`;
-  return Number(value) <= 100 ? value : null;
+  const value = parseQuantity(trimDecimal(raw.trim()), 1, { zero: true });
+  if (value === null) return null;
+  return Dec.parse(value).minus(MAX_BUFFER_PERCENT).units > BigInt(0) ? null : value;
 }
 
 function toSettings(row: { productionBufferPercent: string; piecesPerTray: number | null }): ProductionSettings {

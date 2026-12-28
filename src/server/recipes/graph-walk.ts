@@ -13,7 +13,7 @@ const MAX_PREP_DEPTH = 32;
  * Plan sizes Preps through it, so the two can't walk it differently.
  *
  * One row per Recipe line reached from a Product, by every path: `product_id`, the line's
- * component (`prep_id` or `stock_item_id`), and how much of it one piece of the Product needs,
+ * component (`prep_id` or `stock_item_id`), and how much of it one piece of the Product uses,
  * in the component's base unit. A Product Recipe is per piece; a Prep's lines are a batch, so
  * each counts line ÷ yield per unit of the Prep used. That amount is given as `factor`, divided
  * step by step in Postgres numeric, and exactly as `amount` ÷ `per`: the product of the path's
