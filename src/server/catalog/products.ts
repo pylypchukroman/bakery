@@ -116,12 +116,12 @@ export async function deactivateProduct(ctx: RequestContext, id: string): Promis
 
 /**
  * Deletes the Product, its Recipe and its aliases for good. Refused while any Order has it:
- * past Orders and the stock they used stay as they were. Deactivate it instead.
+ * past Orders and the stock they used stay as they were.
  */
 export async function deleteProduct(ctx: RequestContext, id: string): Promise<void> {
   requireRole(ctx, "org_admin");
   const { name } = await getProduct(ctx, id);
-  const onOrders = new ValidationError(`${name} is on Orders, so it can't be deleted. Deactivate it instead.`);
+  const onOrders = new ValidationError(`${name} is on Orders, so it can't be deleted.`);
   const [used] = await getDb()
     .select({ id: orderLine.id })
     .from(orderLine)
