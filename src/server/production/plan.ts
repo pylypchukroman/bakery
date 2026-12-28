@@ -5,19 +5,21 @@ import { product, shift, stage } from "../db/schema";
 import { listDemand } from "../demand";
 import { ValidationError } from "../errors";
 import { getOrderCutoff, getOrganization } from "../organizations";
+import { getRecipeUsage } from "../recipes";
 import { requireRole, type RequestContext } from "../request-context";
 import {
   groupBy,
-  loadPrepGraph,
+  loadPrepStages,
   maxLeadDays,
   prepLines,
+  prepGraph,
   prepLookaheadDays,
   prepsInsidePrepsWithoutStages,
   prepsWithoutStages,
   type PlannedPieces,
   type PrepPlanLine,
 } from "./prep-plan";
-import { Ratio } from "./ratio";
+import { Ratio } from "../ratio";
 import { listShifts } from "./shifts";
 import { MAX_STAGE_DAYS_BEFORE, PRODUCTION_READ_ROLES, type StageType } from "./values";
 
@@ -116,7 +118,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
   if (!isRealDate(workDate)) throw new ValidationError("The work date must be a real date, yyyy-mm-dd.");
   const db = getDb();
   const org = ctx.organizationId;
-  const [shifts, stages, graph, { timezone }, cutoff, products] = await Promise.all([
+  const [shifts, stages, usage, prepStages, { timezone }, cutoff, products] = await Promise.all([
     listShifts(ctx),
     db
       .select({
@@ -135,7 +137,8 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .innerJoin(shift, eq(shift.id, stage.shiftId))
       .where(and(eq(stage.organizationId, org), eq(product.active, true)))
       .orderBy(asc(product.nameKey), asc(stage.position)),
-    loadPrepGraph(db, org),
+    getRecipeUsage(ctx),
+    loadPrepStages(db, org),
     getOrganization(ctx),
     getOrderCutoff(ctx),
     db
@@ -144,6 +147,7 @@ export async function getProductionPlan(ctx: RequestContext, workDate: string, n
       .where(and(eq(product.organizationId, org), eq(product.active, true)))
       .orderBy(asc(product.nameKey)),
   ]);
+  const graph = prepGraph(usage, prepStages);
   const wallClock = nowIn(timezone, now);
   // Each Product's largest days before among its stages on the plan (on active Shifts).
   const productLeadDays = new Map<string, number>();

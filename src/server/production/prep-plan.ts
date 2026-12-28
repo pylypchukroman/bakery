@@ -1,16 +1,15 @@
-import { and, asc, eq, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { addDays } from "../dates";
 import type { Queryable } from "../db/client";
-import { prep, recipeLine, shift, stage, stockItem } from "../db/schema";
+import { shift, stage } from "../db/schema";
 import { nameOrder } from "../catalog/names";
-import { recipeGraphWalk } from "../recipes";
+import type { PrepPath, RecipeUsage, UsagePrep } from "../recipes";
 import { UNIT_DECIMALS, type StockUnit } from "../stock/values";
-import { Ratio } from "./ratio";
+import { Ratio } from "../ratio";
 import type { StageType } from "./values";
 
-// The Prep side of the Production Plan. A Prep's planned quantity comes from walking the Recipe graph (the
-// walk Stock on Hand shares) from each Product's planned pieces for a Delivery Date. Its stages
+// The Prep side of the Production Plan. A Prep's planned quantity comes from Recipe usage's paths (the
+// recipes module, which Stock on Hand shares) and each Product's planned pieces for a Delivery Date. Its stages
 // count back from the earliest stage of what uses it: for a Product, its Delivery Date minus its
 // largest days before; for a Prep, that Prep's own earliest stage, the same rule one level up. So
 // a Prep reached through Preps P1…Pk from a Product delivered on D has its stage s on
@@ -46,7 +45,7 @@ export type ScaledRecipeLine = {
   unit: StockUnit;
 };
 
-type PrepRow = { prepId: string; name: string; nameKey: string; yieldQuantity: string; yieldUnit: StockUnit; active: boolean };
+type PrepRow = UsagePrep;
 type PrepStageRow = {
   prepId: string;
   type: StageType;
@@ -56,89 +55,35 @@ type PrepStageRow = {
   note: string | null;
   position: number;
 };
-type WalkRow = { productId: string; prepId: string; amount: Ratio; via: string[] };
-type RecipeRow = { prepId: string; componentKind: "stock_item" | "prep"; componentId: string; name: string; unit: StockUnit; quantity: string };
 
-/** The Organization's Preps, their stages and Recipes, and every path from a Product to a Prep. */
+/** The Organization's Preps with their Recipes, their stages, and every path from a Product to a Prep. */
 export type PrepGraph = {
   preps: Map<string, PrepRow>;
   stages: Map<string, PrepStageRow[]>;
-  recipes: Map<string, RecipeRow[]>;
-  paths: Map<string, WalkRow[]>;
+  paths: Map<string, PrepPath[]>;
 };
 
-export async function loadPrepGraph(db: Queryable, organizationId: string): Promise<PrepGraph> {
-  const componentPrep = alias(prep, "component_prep");
-  const [preps, stages, recipes, walk] = await Promise.all([
-    db
-      .select({
-        prepId: prep.id,
-        name: prep.name,
-        nameKey: prep.nameKey,
-        yieldQuantity: prep.yieldQuantity,
-        yieldUnit: prep.yieldUnit,
-        active: prep.active,
-      })
-      .from(prep)
-      .where(eq(prep.organizationId, organizationId)),
-    db
-      .select({
-        prepId: sql<string>`${stage.prepId}`,
-        type: stage.type,
-        daysBefore: stage.daysBefore,
-        shiftId: stage.shiftId,
-        shiftActive: shift.active,
-        note: stage.note,
-        position: stage.position,
-      })
-      .from(stage)
-      .innerJoin(shift, eq(shift.id, stage.shiftId))
-      .where(and(eq(stage.organizationId, organizationId), sql`${stage.prepId} is not null`))
-      .orderBy(asc(stage.position)),
-    db
-      .select({
-        prepId: sql<string>`${recipeLine.prepId}`,
-        stockItemId: recipeLine.componentStockItemId,
-        componentPrepId: recipeLine.componentPrepId,
-        name: sql<string>`coalesce(${stockItem.name}, ${componentPrep.name})`,
-        unit: sql<StockUnit>`coalesce(${stockItem.unit}, ${componentPrep.yieldUnit})`,
-        quantity: recipeLine.quantity,
-      })
-      .from(recipeLine)
-      .leftJoin(stockItem, eq(stockItem.id, recipeLine.componentStockItemId))
-      .leftJoin(componentPrep, eq(componentPrep.id, recipeLine.componentPrepId))
-      .where(and(eq(recipeLine.organizationId, organizationId), sql`${recipeLine.prepId} is not null`))
-      .orderBy(asc(recipeLine.position)),
-    db.execute<{ product_id: string; prep_id: string; amount: string; per: string; via: string[] }>(sql`
-      with recursive ${recipeGraphWalk(organizationId)}
-      select product_id, prep_id, amount::text as amount, per::text as per, via
-      from walk where prep_id is not null
-    `),
-  ]);
-  return {
-    preps: new Map(preps.map((p) => [p.prepId, p])),
-    stages: groupBy(stages, (s) => s.prepId),
-    recipes: groupBy(
-      recipes.map((r) => ({
-        prepId: r.prepId,
-        componentKind: r.stockItemId === null ? ("prep" as const) : ("stock_item" as const),
-        componentId: (r.stockItemId ?? r.componentPrepId) as string,
-        name: r.name,
-        unit: r.unit,
-        quantity: r.quantity,
-      })),
-      (r) => r.prepId,
-    ),
-    paths: groupBy(
-      walk.map((w) => ({
-        productId: w.product_id,
-        prepId: w.prep_id,
-        amount: Ratio.parse(w.amount).dividedBy(Ratio.parse(w.per)),
-        via: w.via,
-      })),
-      (w) => w.productId,
-    ),
-  };
+/** The Prep graph: Recipe usage's Preps and paths, with the Organization's Prep stages. */
+export function prepGraph(usage: RecipeUsage, stages: PrepStageRow[]): PrepGraph {
+  return { preps: usage.preps, stages: groupBy(stages, (s) => s.prepId), paths: usage.prepPaths };
+}
+
+/** Every Prep stage of the Organization, in stage order. */
+export async function loadPrepStages(db: Queryable, organizationId: string): Promise<PrepStageRow[]> {
+  return db
+    .select({
+      prepId: sql<string>`${stage.prepId}`,
+      type: stage.type,
+      daysBefore: stage.daysBefore,
+      shiftId: stage.shiftId,
+      shiftActive: shift.active,
+      note: stage.note,
+      position: stage.position,
+    })
+    .from(stage)
+    .innerJoin(shift, eq(shift.id, stage.shiftId))
+    .where(and(eq(stage.organizationId, organizationId), isNotNull(stage.prepId)))
+    .orderBy(asc(stage.position));
 }
 
 /**
@@ -156,12 +101,12 @@ export function maxLeadDays(stages: { daysBefore: number; shiftActive: boolean }
 }
 
 /** Whether every Prep on the way to a path's Prep is active and has stages on the plan, so the path can be timed. */
-function timeable(graph: PrepGraph, path: WalkRow): boolean {
+function timeable(graph: PrepGraph, path: PrepPath): boolean {
   return path.via.every((id) => graph.preps.get(id)?.active && leadDays(graph, id) !== undefined);
 }
 
 /** Days from a Product's earliest stage back to the earliest stage of the Prep the path ends at, through the Preps on the way. */
-function viaLeadDays(graph: PrepGraph, path: WalkRow): number {
+function viaLeadDays(graph: PrepGraph, path: PrepPath): number {
   return path.via.reduce((days, id) => days + (leadDays(graph, id) ?? 0), 0);
 }
 
@@ -204,7 +149,7 @@ export function prepLines(
         if (!activeShifts.has(s.shiftId) || addDays(userEarliest, -s.daysBefore) !== workDate) continue;
         const key = `${path.prepId}|${s.position}`;
         const line = building.get(key) ?? { prepId: path.prepId, stage: s, quantity: Ratio.zero, deliveryDates: new Set(), final: true };
-        line.quantity = line.quantity.plus(path.amount.times(new Ratio(BigInt(p.pieces))));
+        line.quantity = line.quantity.plus(path.perPiece.times(new Ratio(BigInt(p.pieces))));
         line.deliveryDates.add(p.deliveryDate);
         line.final &&= p.final;
         building.set(key, line);
@@ -227,7 +172,7 @@ export function prepLines(
           quantity: quantity.format(UNIT_DECIMALS[p.yieldUnit]),
           unit: p.yieldUnit,
           batches: batches.format(1, { fixed: true }),
-          recipe: (graph.recipes.get(p.prepId) ?? []).map((r) => ({
+          recipe: p.lines.map((r) => ({
             componentKind: r.componentKind,
             componentId: r.componentId,
             name: r.name,

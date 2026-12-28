@@ -1,5 +1,6 @@
 export {
   deleteOrder,
+  deliveredQuantities,
   findOrder,
   orderHistory,
   getOrder,
@@ -7,6 +8,7 @@ export {
   orderedTotals,
   saveOrder,
   ORDER_SOURCES,
+  type DeliveredQuantity,
   type OrderChange,
   type OrderDetail,
   type OrderedTotal,

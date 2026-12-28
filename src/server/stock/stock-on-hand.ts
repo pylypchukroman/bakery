@@ -1,8 +1,6 @@
-import { sql } from "drizzle-orm";
 import { addDays, todayIn } from "../dates";
-import { getDb } from "../db/client";
-import { prep, product, recipeLine } from "../db/schema";
 import { getOrganization } from "../organizations";
+import { getRecipeUsage } from "../recipes";
 import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
 import { plainDecimal } from "./decimals";
@@ -65,29 +63,15 @@ export const HORIZON_DAYS = 7;
 /** Every Stock Item of the Organization, by name, with Stock on Hand today and projected to the horizon end. Every role may see it. */
 export async function listStockOnHand(ctx: RequestContext, now: Date = new Date()): Promise<StockOnHand> {
   requireRole(ctx, ...ROLES);
-  const org = ctx.organizationId;
   const today = todayIn((await getOrganization(ctx)).timezone, now);
   const horizonEnd = addDays(today, HORIZON_DAYS);
-  const levels = await listStockLevels(ctx, { today, now, until: horizonEnd });
-  const db = getDb();
-
-  const [missing] = await db.execute<{ products: number; preps: string[] | null }>(sql`
-    select
-      (select count(*)::int from ${product}
-        where ${product.organizationId} = ${org} and ${product.active}
-          and not exists (select 1 from ${recipeLine}
-                          where ${recipeLine.productId} = ${product.id} and ${recipeLine.organizationId} = ${org})) as products,
-      (select array_agg(${prep.name} order by ${prep.nameKey}) from ${prep}
-        where ${prep.organizationId} = ${org} and ${prep.active}
-          and not exists (select 1 from ${recipeLine}
-                          where ${recipeLine.prepId} = ${prep.id} and ${recipeLine.organizationId} = ${org})) as preps
-  `);
-
+  const usage = await getRecipeUsage(ctx);
+  const levels = await listStockLevels(ctx, { today, now, until: horizonEnd, usage });
   return {
     items: levels.map(toRow),
     horizonEnd,
-    productsWithoutRecipe: missing?.products ?? 0,
-    prepsWithoutLines: missing?.preps ?? [],
+    productsWithoutRecipe: usage.productsWithoutRecipe.length,
+    prepsWithoutLines: usage.prepsWithoutLines.map((p) => p.name),
   };
 }
 

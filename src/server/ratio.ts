@@ -1,7 +1,7 @@
 /**
- * An exact non-negative fraction in BigInt, for Prep quantities: Recipe amounts divided by batch
+ * An exact non-negative fraction in BigInt, for Recipe usage: Recipe amounts divided by batch
  * yields, added up across Products and Delivery Dates, with no floating point and no rounding
- * until the figure is shown.
+ * until the figure is shown. Stock and the Production Plan both count with it.
  */
 export class Ratio {
   readonly num: bigint;
@@ -34,6 +34,10 @@ export class Ratio {
     return new Ratio(this.num * other.den, this.den * other.num);
   }
 
+  isGreaterThan(other: Ratio): boolean {
+    return this.num * other.den > other.num * this.den;
+  }
+
   /** The smallest whole number not below this. */
   ceil(): bigint {
     return (this.num + this.den - BigInt(1)) / this.den;
@@ -47,6 +51,12 @@ export class Ratio {
     if (places === 0) return digits;
     const text = `${digits.slice(0, -places)}.${digits.slice(-places)}`;
     return fixed ? text : text.replace(/\.?0+$/, "");
+  }
+
+  /** Rounded up to `places` decimals, without trailing zeros: exact whenever it ends within them. */
+  formatUp(places: number): string {
+    const scale = BigInt(10) ** BigInt(places);
+    return new Ratio(new Ratio(this.num * scale, this.den).ceil(), scale).format(places);
   }
 }
 

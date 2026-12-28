@@ -70,6 +70,10 @@ _Avoid_: Category, kind
 The quantities of Stock Items and Preps for a batch of a Prep, with the quantity the batch yields, or for one unit of a Product.
 _Avoid_: Formula, BOM
 
+**Recipe usage**:
+How much of each Stock Item and Prep one unit of a Product uses, through its Recipe and the Recipes of its Preps.
+_Avoid_: Bill of materials, explosion
+
 **Production Buffer**:
 The extra units of a Product made beyond Demand to cover waste, retail and staff.
 _Avoid_: Overage, safety margin, Safety Stock

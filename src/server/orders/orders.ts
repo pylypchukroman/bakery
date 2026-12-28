@@ -2,6 +2,7 @@ import { and, asc, between, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { customer, order, orderAudit, orderLine, product, user } from "../db/schema";
 import { NotFoundError } from "../errors";
+import { ROLES } from "../organizations/roles";
 import { requireRole, type RequestContext } from "../request-context";
 import { ORDER_SOURCES, type OrderSource } from "./sources";
 import { isDeliveryDate, validateDateRange, validateOrder, type DateRange } from "./rules";
@@ -40,6 +41,9 @@ export type OrderChange = {
   user: { id: string; name: string } | null;
   at: Date;
 };
+
+/** One Product's quantity on one Delivery Date, summed over its Orders. */
+export type DeliveredQuantity = { deliveryDate: string; productId: string; quantity: number };
 
 export type OrderedTotal = { deliveryDate: string; productId: string; productName: string; quantity: number };
 
@@ -210,4 +214,30 @@ export async function orderedTotals(
     .where(and(eq(order.organizationId, ctx.organizationId), between(order.deliveryDate, range.from, range.to)))
     .groupBy(order.deliveryDate, product.id, product.name, product.nameKey)
     .orderBy(asc(order.deliveryDate), asc(product.nameKey));
+}
+
+/**
+ * Quantity per Product per Delivery Date, summed over every Order in the range (inclusive), for
+ * stock usage (ADR-0004): Orders for inactive Products count. Unordered. Every role may read it,
+ * as every role sees Stock on Hand.
+ */
+export async function deliveredQuantities(ctx: RequestContext, range: DateRange): Promise<DeliveredQuantity[]> {
+  requireRole(ctx, ...ROLES);
+  validateDateRange(range);
+  return getDb()
+    .select({
+      deliveryDate: order.deliveryDate,
+      productId: orderLine.productId,
+      quantity: sql<number>`sum(${orderLine.quantity})::int`,
+    })
+    .from(orderLine)
+    .innerJoin(order, eq(order.id, orderLine.orderId))
+    .where(
+      and(
+        eq(order.organizationId, ctx.organizationId),
+        eq(orderLine.organizationId, ctx.organizationId),
+        between(order.deliveryDate, range.from, range.to),
+      ),
+    )
+    .groupBy(order.deliveryDate, orderLine.productId);
 }
