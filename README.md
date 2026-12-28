@@ -24,6 +24,8 @@ npm run db:seed                # two Organizations, each with one org_admin
 npm run dev
 ```
 
+To try every screen with realistic examples, run `npm run db:demo` after the seed. It fills Wattle Street Bakery with Suppliers, Stock Items, Preps, Recipes, Shifts, stages, a Stock Count, Purchase Orders and Orders up to 3 days ahead, all dated relative to today, with a few deliberate problems (a short Stock Item, uncounted ones, an overdue Purchase Order, Products without stages). It only adds what's missing and never changes or deletes existing data, so running it again changes nothing.
+
 Sign in as `admin@wattle-street.test` (the bakery) or `admin@second-bakery.test` (an empty second Organization), with the `SEED_PASSWORD` from `.env.local`.
 
 An org admin manages staff and the timezone at `/settings`. There is no email service yet: inviting someone shows a link (`/invite/<token>`, valid 7 days) for the admin to send them; opening it lets them set a password (or confirm their existing one) and signs them in to that Organization. Someone who belongs to several Organizations works, after signing in, in the one they joined most recently.
