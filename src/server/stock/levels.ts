@@ -9,7 +9,7 @@ import { ROLES } from "../organizations/roles";
 import { Ratio } from "../ratio";
 import { requireRole, type RequestContext } from "../request-context";
 import { onOrderBetween, receivedSinceCount } from "./arrivals";
-import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
+import { COUNTED_DECIMALS, usedUp, type StockItemKind, type StockUnit } from "./values";
 
 // The stock arithmetic shared by Stock on Hand, its projection and the Purchase List, so the pages
 // can't disagree (ADR-0004, ADR-0005). For each Stock Item, at `today`:
@@ -27,8 +27,10 @@ import { UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
 //
 // Counts, receipts and Purchase Orders are summed in Postgres. Usage is worked out here, exactly:
 // the delivered quantities (orders module) and Demand times each Product's exact Stock Item
-// quantity per unit (the recipes module's Recipe usage), rounded once to the unit's display
-// decimals. Whether the Stock Item is short is decided before rounding.
+// quantity per unit (the recipes module's Recipe usage). An "each" Stock Item is used up in whole
+// pieces: each usage total is rounded up to a whole number first (0.72 eggs is 1 egg), which never
+// shows more on hand than the exact usage allows. Then the figure is rounded once to the unit's
+// display decimals (COUNTED_DECIMALS); whether the Stock Item is short is decided before that.
 
 /** Decimals the "exact" usage is given to; a figure that doesn't end within them is rounded up. */
 const EXACT_PLACES = 20;
@@ -49,7 +51,7 @@ export type StockLevel = {
   received: string;
   /** Count + received. */
   held: string;
-  /** Used after the count's date and up to today, rounded to the unit's decimals. */
+  /** Used after the count's date and up to today, rounded to the unit's decimals ("each" rounded up to whole pieces). */
   usedToday: string;
   shortToday: boolean;
   /** The last day (yyyy-mm-dd) the figures below run to. */
@@ -58,9 +60,9 @@ export type StockLevel = {
   onOrder: string;
   /** Held + on order. */
   heldAtUntil: string;
-  /** Used today + Demand × Recipe from tomorrow to until, rounded to the unit's decimals… */
+  /** Used today + Demand × Recipe from tomorrow to until, rounded to the unit's decimals ("each" up to whole pieces)… */
   usedToUntil: string;
-  /** …and exactly (rounded up at the 20th decimal when it doesn't end before). */
+  /** …and exactly (rounded up at the 20th decimal when it doesn't end before; "each" in whole pieces). */
   usedToUntilExact: string;
   shortAtUntil: boolean;
 };
@@ -150,9 +152,12 @@ export async function listStockLevels(
   const upcomingBetween = usedBetween(upcoming);
 
   return rows.map((row) => {
-    const usedToday = row.count_date === null ? Ratio.zero : (deliveredBetween(row.count_date, today).get(row.id) ?? Ratio.zero);
-    const usedToUntil = usedToday.plus(upcomingBetween(today, row.until).get(row.id) ?? Ratio.zero);
-    const places = UNIT_DECIMALS[row.unit];
+    const exactToday = row.count_date === null ? Ratio.zero : (deliveredBetween(row.count_date, today).get(row.id) ?? Ratio.zero);
+    const exactToUntil = exactToday.plus(upcomingBetween(today, row.until).get(row.id) ?? Ratio.zero);
+    // "each" is used up in whole pieces: each total rounded up, never below the exact usage.
+    const usedToday = usedUp(exactToday, row.unit);
+    const usedToUntil = usedUp(exactToUntil, row.unit);
+    const places = COUNTED_DECIMALS[row.unit];
     return toLevel(row, {
       usedToday: usedToday.format(places, { fixed: true }),
       shortToday: row.held !== null && usedToday.isGreaterThan(Ratio.parse(row.held)),

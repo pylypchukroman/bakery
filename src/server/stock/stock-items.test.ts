@@ -209,11 +209,25 @@ describe("stock: Stock Item purchasing settings", () => {
       await setStockItemPurchasing(admin, butter.id, { supplierId: null, packSize: "0.125", safetyStock: "0" }),
     ).toMatchObject({ packSize: "0.125", safetyStock: "0" });
     expect(
-      await setStockItemPurchasing(admin, boxes.id, { supplierId: null, packSize: "500", safetyStock: "0.5" }),
-    ).toMatchObject({ packSize: "500", safetyStock: "0.5" });
+      await setStockItemPurchasing(admin, boxes.id, { supplierId: null, packSize: "500", safetyStock: "12" }),
+    ).toMatchObject({ packSize: "500", safetyStock: "12" });
     expect(
       await setStockItemPurchasing(admin, butter.id, { supplierId: null, packSize: null, safetyStock: "0" }),
     ).toMatchObject({ packSize: null });
+  });
+
+  it("an each Stock Item's pack size and Safety Stock are whole pieces: 2.5 each is refused", async () => {
+    const admin = await bakery();
+    const boxes = await createStockItem(admin, { name: "Boxes", kind: "packaging", unit: "each" });
+    await setStockItemPurchasing(admin, boxes.id, { supplierId: null, packSize: "50", safetyStock: "100" });
+
+    await expect(setStockItemPurchasing(admin, boxes.id, { supplierId: null, packSize: "2.5", safetyStock: "100" })).rejects.toThrow(
+      new ValidationError("The pack size: enter more than 0 each, as a whole number."),
+    );
+    await expect(setStockItemPurchasing(admin, boxes.id, { supplierId: null, packSize: "50", safetyStock: "0.5" })).rejects.toThrow(
+      new ValidationError("The Safety Stock: enter 0 or more each, as a whole number."),
+    );
+    expect(await getStockItem(admin, boxes.id)).toMatchObject({ packSize: "50", safetyStock: "100" });
   });
 
   it("refuses an inactive Supplier; a Supplier that went inactive after being chosen stays while other settings change", async () => {

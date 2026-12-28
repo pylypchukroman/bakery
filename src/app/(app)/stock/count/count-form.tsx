@@ -37,7 +37,7 @@ export function StockCountForm({ id, date, rows }: { id?: string; date: string; 
                     id={`quantity-${row.stockItemId}`}
                     name={`quantity.${row.stockItemId}`}
                     defaultValue={row.quantity}
-                    inputMode="decimal"
+                    inputMode={row.unit === "each" ? "numeric" : "decimal"}
                     className="w-28"
                   />
                   {row.unit}

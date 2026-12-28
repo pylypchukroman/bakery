@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { StatusText } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -8,6 +9,7 @@ import {
   getPurchaseList,
   listOpenPurchaseOrders,
   listReceivedPurchaseOrders,
+  type OverduePurchaseOrder,
   type PurchaseList,
   type PurchaseListLine,
 } from "@/server/purchasing";
@@ -188,7 +190,16 @@ function PurchaseListTable({ lines }: { lines: PurchaseListLine[] }) {
       <TableBody>
         {lines.map((line) => (
           <TableRow key={line.stockItemId}>
-            <TableCell>{line.name}</TableCell>
+            <TableCell>
+              {line.name}
+              {line.overdue?.map((order) => (
+                <StatusText key={order.purchaseOrderId} tone="warning" className="mt-1">
+                  {overdueText(line, order)}{" "}
+                  <Link href={`/purchasing/${order.purchaseOrderId}/receive`}>Receive</Link> or{" "}
+                  <Link href={`/purchasing/${order.purchaseOrderId}/edit`}>delete</Link> it.
+                </StatusText>
+              ))}
+            </TableCell>
             <TableCell className="text-right tabular-nums">
               {line.quantity} {line.unit}
             </TableCell>
@@ -200,4 +211,14 @@ function PurchaseListTable({ lines }: { lines: PurchaseListLine[] }) {
       </TableBody>
     </Table>
   );
+}
+
+const DAY_MONTH = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** "5,000 on an overdue Purchase Order from PackRight Packaging, expected 23 Dec." (kg and l keep their unit). */
+function overdueText(line: PurchaseListLine, order: OverduePurchaseOrder): string {
+  const quantity = Number(order.quantity).toLocaleString("en-AU", { maximumFractionDigits: 3 });
+  const amount = line.unit === "each" ? quantity : `${quantity} ${line.unit}`;
+  const expected = DAY_MONTH.format(new Date(`${order.expectedDeliveryDate}T00:00:00Z`));
+  return `${amount} on an overdue Purchase Order from ${order.supplierName}, expected ${expected}.`;
 }

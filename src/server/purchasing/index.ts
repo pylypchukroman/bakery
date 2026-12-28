@@ -19,6 +19,7 @@ export {
   listReceivedPurchaseOrders,
   receivePurchaseOrder,
   updatePurchaseOrder,
+  type OverduePurchaseOrder,
   type ReceiptInput,
   type ReceivedPurchaseOrder,
   type ReceivedPurchaseOrderLine,

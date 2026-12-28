@@ -10,8 +10,8 @@ import { assertNotInRecipes } from "../recipes";
 import { getActiveSupplier } from "../purchasing/suppliers";
 import { canSeePurchasing } from "../purchasing/values";
 import { requireRole, type RequestContext } from "../request-context";
-import { parseQuantity, plainDecimal } from "./decimals";
-import { isStockItemKind, isStockUnit, UNIT_DECIMALS, type StockItemKind, type StockUnit } from "./values";
+import { parseQuantity, plainDecimal, quantityWriting } from "./decimals";
+import { COUNTED_DECIMALS, isStockItemKind, isStockUnit, type StockItemKind, type StockUnit } from "./values";
 
 export type StockItem = {
   id: string;
@@ -144,8 +144,9 @@ export async function reactivateStockItem(ctx: RequestContext, id: string): Prom
 }
 
 /**
- * Sets the preferred Supplier, pack size and Safety Stock, in the Stock Item's unit and to its
- * decimals. The Supplier must be the Organization's and active, unless it is already this item's.
+ * Sets the preferred Supplier, pack size and Safety Stock, in the Stock Item's unit and to the
+ * decimals it is counted and ordered in (whole pieces for "each"), so the Purchase List never
+ * suggests a quantity the Purchase Order form refuses. The Supplier must be the Organization's and active, unless it is already this item's.
  */
 export async function setStockItemPurchasing(
   ctx: RequestContext,
@@ -154,7 +155,7 @@ export async function setStockItemPurchasing(
 ): Promise<StockItem> {
   requireRole(ctx, "org_admin");
   const item = await read(ctx, id);
-  const places = UNIT_DECIMALS[item.unit];
+  const places = COUNTED_DECIMALS[item.unit];
   const packSize = input.packSize === null ? null : parseQuantity(input.packSize, places, { zero: false });
   if (input.packSize !== null && packSize === null) throw badQuantity("The pack size", "more than 0", item.unit, places);
   const safetyStock = parseQuantity(input.safetyStock, places, { zero: true });
@@ -166,7 +167,7 @@ export async function setStockItemPurchasing(
 }
 
 function badQuantity(what: string, range: string, unit: StockUnit, places: number): ValidationError {
-  return new ValidationError(`${what}: enter ${range} ${unit}, written like 12.5 or 0.5, with at most ${places} decimals.`);
+  return new ValidationError(`${what}: enter ${range} ${unit}, ${quantityWriting(places)}.`);
 }
 
 /** The Stock Item with this id in the caller's Organization; another Organization's id matches nothing. */

@@ -10,8 +10,13 @@ export function plainDecimal(stored: string): string {
  */
 export function parseQuantity(raw: string, places: number, { zero }: { zero: boolean }): string | null {
   const text = raw.trim();
-  const pattern = new RegExp(`^\\d{1,9}(\\.\\d{1,${places}})?$`);
+  const pattern = new RegExp(places === 0 ? "^\\d{1,9}$" : `^\\d{1,9}(\\.\\d{1,${places}})?$`);
   return pattern.test(text) && (zero || Number(text) > 0) ? text : null;
+}
+
+/** How a quantity with at most `places` decimals is written, for a refusal message. */
+export function quantityWriting(places: number): string {
+  return places === 0 ? "as a whole number" : `written like 12.5 or 0.5, with at most ${places} decimals`;
 }
 
 /** An exact decimal: `units` × 10^−`scale`, kept in BigInt so no sum or comparison goes through floating point. */

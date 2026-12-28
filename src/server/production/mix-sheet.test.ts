@@ -376,6 +376,78 @@ describe("production: Prep warnings", () => {
   });
 });
 
+/**
+ * Day (06–14) and Night (22–06) Shifts. Brioche dough: a 2.4 kg batch of flour 1200 g and 12 eggs;
+ * Mix 1 day before what uses it, on Day. Brioche (80 g of dough): Shape 1 day before on Night, Bake 0 days on Night.
+ */
+async function briocheBakery() {
+  const admin = await bakery();
+  const day = await createShift(admin, { name: "Day", startTime: "06:00", endTime: "14:00" });
+  const night = await createShift(admin, { name: "Night", startTime: "22:00", endTime: "06:00" });
+  const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+  const eggs = await createStockItem(admin, { name: "Eggs", kind: "ingredient", unit: "each" });
+  const dough = await createPrepWithRecipe(admin, {
+    name: "Brioche dough",
+    type: "dough",
+    yieldQuantity: "2.4",
+    yieldUnit: "kg",
+    lines: [stock(flour.id, "1200"), stock(eggs.id, "12")],
+  });
+  await savePrepStages(admin, dough.id, { stages: [{ type: "mix", daysBefore: 1, shiftId: day.id, note: "" }] });
+  const brioche = await createProduct(admin, { name: "Brioche" });
+  await saveProductRecipe(admin, brioche.id, { lines: [prepLine(dough.id, "80")] });
+  await saveProductStages(admin, brioche.id, {
+    stages: [
+      { type: "shape", daysBefore: 1, shiftId: night.id, note: "" },
+      { type: "bake", daysBefore: 0, shiftId: night.id, note: "" },
+    ],
+  });
+  const cafe = await createCustomer(admin, { name: "Cafe" });
+  const order = (quantity: number) =>
+    saveOrder(admin, { customerId: cafe.id, deliveryDate: "2026-03-05", source: "phone", lines: [{ productId: brioche.id, quantity }] });
+  return { admin, flour, eggs, order };
+}
+
+/** Tuesday's Day mix sheet line for the brioche dough: its quantity, batches and scaled Recipe. */
+async function tuesdayDough(ctx: RequestContext) {
+  const [line] = (await getProductionPlan(ctx, "2026-03-03", MONDAY_9AM)).shifts.flatMap((s) => s.mix);
+  return line.kind === "prep" ? { quantity: line.quantity, batches: line.batches, recipe: line.recipe.map((r) => [r.name, r.quantity, r.unit]) } : null;
+}
+
+describe("production: the mix sheet's rounding", () => {
+  it("a scaled Recipe's each lines are rounded up to whole pieces; kg lines keep 3 decimals", async () => {
+    const { admin, order } = await briocheBakery();
+    await order(26);
+
+    // 26 × 80 g = 2.08 kg of dough, 2.08 ÷ 2.4 = 0.8666… batches ≈ 0.9: flour 1.2 kg × 0.8666… = 1.04 kg,
+    // eggs 12 × 0.8666… = 10.4, rounded up to 11.
+    expect(await tuesdayDough(admin)).toEqual({
+      quantity: "2.08",
+      batches: "0.9",
+      recipe: [
+        ["Flour", "1.04", "kg"],
+        ["Eggs", "11", "each"],
+      ],
+    });
+  });
+
+  it("below a tenth of a batch shows < 0.1 batches, and still at least one whole egg", async () => {
+    const { admin, order } = await briocheBakery();
+    await order(2);
+
+    // 2 × 80 g = 0.16 kg, 0.16 ÷ 2.4 = 0.0666… batches, which would show as 0.1 (or 0.0 below 0.05):
+    // flour 1.2 kg × 0.0666… = 0.08 kg, eggs 12 × 0.0666… = 0.8, rounded up to 1.
+    expect(await tuesdayDough(admin)).toEqual({
+      quantity: "0.16",
+      batches: "< 0.1",
+      recipe: [
+        ["Flour", "0.08", "kg"],
+        ["Eggs", "1", "each"],
+      ],
+    });
+  });
+});
+
 describe("production: the mix sheet's access and tenancy", () => {
   it("another Organization's Preps, stages, Recipes and Demand never appear; baker reads the same mix sheet", async () => {
     const a = await laminationBakery("bakery-a");

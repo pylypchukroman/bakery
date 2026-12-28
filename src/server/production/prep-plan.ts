@@ -4,7 +4,7 @@ import type { Queryable } from "../db/client";
 import { shift, stage } from "../db/schema";
 import { nameOrder } from "../catalog/names";
 import type { PrepPath, PrepPaths, PrepWithRecipe } from "../recipes";
-import { UNIT_DECIMALS, type StockUnit } from "../stock/values";
+import { COUNTED_DECIMALS, UNIT_DECIMALS, usedUp, type StockUnit } from "../stock/values";
 import { Ratio } from "../ratio";
 import type { StageType } from "./values";
 
@@ -29,9 +29,9 @@ export type PrepPlanLine = {
   /** Exact, never rounded up: how much of it the planned Products (and Preps) use, shown to the unit's decimals. */
   quantity: string;
   unit: StockUnit;
-  /** ≈ batches: quantity ÷ the Recipe's yield, to one decimal. */
+  /** ≈ batches: quantity ÷ the Recipe's yield, to one decimal; "< 0.1" when above 0 but below a tenth. */
   batches: string;
-  /** The Prep's Recipe scaled to the quantity: Stock Items and Preps in their units. */
+  /** The Prep's Recipe scaled to the quantity: Stock Items and Preps in their units, "each" rounded up to whole pieces. */
   recipe: ScaledRecipeLine[];
   deliveryDates: string[];
   final: boolean;
@@ -172,12 +172,12 @@ export function prepLines(
           note: s.note,
           quantity: quantity.format(UNIT_DECIMALS[p.yieldUnit]),
           unit: p.yieldUnit,
-          batches: batches.format(1, { fixed: true }),
+          batches: aboutBatches(batches),
           recipe: p.lines.map((r) => ({
             componentKind: r.componentKind,
             componentId: r.componentId,
             name: r.name,
-            quantity: batches.times(Ratio.parse(r.quantity)).format(UNIT_DECIMALS[r.unit]),
+            quantity: usedUp(batches.times(Ratio.parse(r.quantity)), r.unit).format(COUNTED_DECIMALS[r.unit]),
             unit: r.unit,
           })),
           deliveryDates: [...deliveryDates].sort(),
@@ -185,6 +185,13 @@ export function prepLines(
         },
       };
     });
+}
+
+const TENTH = new Ratio(BigInt(1), BigInt(10));
+
+/** ≈ batches to one decimal, or "< 0.1" for more than none but less than a tenth, which would round to 0.0 or up to 0.1. */
+function aboutBatches(batches: Ratio): string {
+  return batches.isGreaterThan(Ratio.zero) && TENTH.isGreaterThan(batches) ? "< 0.1" : batches.format(1, { fixed: true });
 }
 
 /**
