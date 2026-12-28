@@ -161,7 +161,7 @@ function PrepLine({ line }: { line: PrepPlanLine }) {
         <span className="tabular-nums font-medium">
           {line.quantity} {line.unit}
         </span>{" "}
-        <span className="text-muted-foreground tabular-nums">≈ {line.batches} batches</span> · For{" "}
+        <span className="text-muted-foreground tabular-nums">{line.batches.startsWith("<") ? line.batches : `≈ ${line.batches}`} batches</span> · For{" "}
         {deliveryDatesText(line)} · {statusText(line)}
         {line.note && <> · {line.note}</>}
       </p>

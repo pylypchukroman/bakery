@@ -390,6 +390,52 @@ describe("stock: Stock on Hand through litre and piece Preps", () => {
   });
 });
 
+describe("stock: Stock on Hand in whole pieces", () => {
+  /** Brioche dough makes 2.4 kg from 12 eggs; one brioche uses 80 g of it, so 0.4 of an egg. */
+  async function brioche(admin: RequestContext) {
+    const eggs = await createStockItem(admin, { name: "Eggs", kind: "ingredient", unit: "each" });
+    const dough = await createPrepWithRecipe(admin, {
+      name: "Brioche dough",
+      type: "dough",
+      yieldQuantity: "2.4",
+      yieldUnit: "kg",
+      lines: [stock(eggs.id, "12")],
+    });
+    const product = await createProductWithRecipe(admin, { name: "Brioche", lines: [prepLine(dough.id, "80")] });
+    const cafe = await createCustomer(admin, { name: "Cafe" });
+    return { eggs, product, cafe };
+  }
+
+  it("rounds usage of an each Stock Item up to whole pieces: used since, on hand and projected", async () => {
+    const admin = await bakery();
+    const { eggs, product, cafe } = await brioche(admin);
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: eggs.id, quantity: "500" }] });
+    await order(admin, cafe.id, day(0), product.id, 26);
+    await order(admin, cafe.id, day(1), product.id, 4);
+
+    // Today: 26 × 0.4 = 10.4 eggs, used as 11, so 500 − 11 = 489 on hand.
+    // By the horizon: + 4 × 0.4 = 1.6 tomorrow, + 10.4 on day 7, whose Forecast is today's 26 (its
+    // only week of history): 22.4 eggs, used as 23, so 500 − 23 = 477 projected.
+    expect((await listStockOnHand(admin)).items).toMatchObject([
+      { name: "Eggs", usedSince: "11", onHand: { value: "489", short: false }, projected: { value: "477", short: false } },
+    ]);
+  });
+
+  it("on hand is the count minus the whole pieces used, short only below 0", async () => {
+    const admin = await bakery();
+    const { eggs, product, cafe } = await brioche(admin);
+    await saveStockCount(admin, { date: day(-1), lines: [{ stockItemId: eggs.id, quantity: "10" }] });
+    await order(admin, cafe.id, day(0), product.id, 24);
+
+    // 24 × 0.4 = 9.6 eggs, used as 10: 10 − 10 = 0 left, not short.
+    expect((await listStockOnHand(admin)).items[0]).toMatchObject({ usedSince: "10", onHand: { value: "0", short: false } });
+
+    await order(admin, cafe.id, day(0), product.id, 26);
+    // 26 × 0.4 = 10.4 eggs, used as 11: 10 − 11 = −1, short.
+    expect((await listStockOnHand(admin)).items[0]).toMatchObject({ usedSince: "11", onHand: { value: "-1", short: true } });
+  });
+});
+
 describe("stock: Stock on Hand with received Purchase Orders", () => {
   /** Receives `kg` of butter from the Dairy as an unplanned delivery dated `date`. */
   async function butterArrives(admin: RequestContext, butterId: string, date: string, kg: string) {

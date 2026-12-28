@@ -18,6 +18,9 @@ import {
   setStockItemPurchasingAction,
 } from "./actions";
 
+/** Wide enough for "Ingredient" and "Packaging" beside the select's arrow, from the spacing scale. */
+const KIND_WIDTH = "w-40";
+
 function KindOptions() {
   return (
     <>
@@ -39,7 +42,7 @@ export function CreateStockItemForm() {
       </Label>
       <Label>
         Kind
-        <NativeSelect name="kind" defaultValue="ingredient">
+        <NativeSelect name="kind" defaultValue="ingredient" className={KIND_WIDTH}>
           <KindOptions />
         </NativeSelect>
       </Label>
@@ -111,7 +114,7 @@ export function StockItemRow({
       <TableCell>
         <form action={setKind} className="flex gap-2">
           <input type="hidden" name="id" value={item.id} />
-          <NativeSelect name="kind" defaultValue={item.kind} aria-label={`Kind of ${item.name}`}>
+          <NativeSelect name="kind" defaultValue={item.kind} aria-label={`Kind of ${item.name}`} className={KIND_WIDTH}>
             <KindOptions />
           </NativeSelect>
           <Button type="submit" variant="outline" disabled={settingKind}>

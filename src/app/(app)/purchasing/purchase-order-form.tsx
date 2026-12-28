@@ -130,7 +130,7 @@ export function ReceivePurchaseOrderForm({ order, today }: { order: PurchaseOrde
               <TableCell>
                 <Input
                   name={`quantity.${n}`}
-                  inputMode="decimal"
+                  inputMode={line.unit === "each" ? "numeric" : "decimal"}
                   defaultValue={line.quantity}
                   aria-label={`${line.name} received, in ${line.unit}`}
                   className="w-28 text-right tabular-nums"

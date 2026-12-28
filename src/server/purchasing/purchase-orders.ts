@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { getDb, type Queryable } from "../db/client";
 import { purchaseOrder, purchaseOrderLine, stockItem, supplier } from "../db/schema";
 import { isRealDate, todayIn } from "../dates";
 import { NotFoundError, ValidationError } from "../errors";
 import { getOrganization } from "../organizations";
 import { requireRole, type RequestContext } from "../request-context";
-import { parseQuantity, plainDecimal, UNIT_DECIMALS, type StockUnit } from "../stock";
+import { COUNTED_DECIMALS, parseQuantity, plainDecimal, quantityWriting, type StockUnit } from "../stock";
 import { getActiveSupplier } from "./suppliers";
 import { PURCHASING_ROLES } from "./values";
 
@@ -123,6 +123,38 @@ export async function listOpenPurchaseOrders(ctx: RequestContext): Promise<Purch
   return openOrders(ctx, getDb());
 }
 
+/** A Stock Item's line on an overdue Purchase Order: open, its expected date before today. */
+export type OverduePurchaseOrder = {
+  purchaseOrderId: string;
+  supplierName: string;
+  /** yyyy-mm-dd, before today. */
+  expectedDeliveryDate: string;
+  /** Ordered, in the Stock Item's unit. */
+  quantity: string;
+};
+
+/**
+ * Per Stock Item, its lines on open Purchase Orders expected before `today`, by expected date then
+ * Supplier. They never arrived, so they add nothing to the stock figures (ADR-0005); this is only
+ * so the Purchase List can say they are there. Callers check the role.
+ */
+export async function overduePurchaseOrders(ctx: RequestContext, today: string): Promise<Map<string, OverduePurchaseOrder[]>> {
+  const byStockItem = new Map<string, OverduePurchaseOrder[]>();
+  for (const order of await openOrders(ctx, getDb(), lt(purchaseOrder.expectedDeliveryDate, today))) {
+    for (const line of order.lines) {
+      const overdue = byStockItem.get(line.stockItemId) ?? [];
+      overdue.push({
+        purchaseOrderId: order.id,
+        supplierName: order.supplierName,
+        expectedDeliveryDate: order.expectedDeliveryDate,
+        quantity: line.quantity,
+      });
+      byStockItem.set(line.stockItemId, overdue);
+    }
+  }
+  return byStockItem;
+}
+
 /** Replaces the expected date and lines of an open Purchase Order; a received one is refused. */
 export async function updatePurchaseOrder(ctx: RequestContext, id: string, input: PurchaseOrderLinesInput): Promise<void> {
   requireRole(ctx, ...PURCHASING_ROLES);
@@ -174,12 +206,10 @@ export async function receivePurchaseOrder(
       given.set(line.stockItemId, line.quantity);
     }
     for (const line of ordered) {
-      const places = UNIT_DECIMALS[line.unit];
+      const places = COUNTED_DECIMALS[line.unit];
       const quantity = parseQuantity(given.get(line.stockItemId) ?? "", places, { zero: true });
       if (quantity === null) {
-        throw new ValidationError(
-          `${line.name}: enter the quantity received in ${line.unit}, 0 or more, written like 12.5 or 0.5, with at most ${places} decimals.`,
-        );
+        throw new ValidationError(`${line.name}: enter the quantity received in ${line.unit}, 0 or more, ${quantityWriting(places)}.`);
       }
       await tx.update(purchaseOrderLine).set({ receivedQuantity: quantity }).where(eq(purchaseOrderLine.id, line.lineId));
     }
@@ -327,13 +357,9 @@ async function insertLines(
     if (seen.has(item.id)) throw new ValidationError(`${item.name} is on the Purchase Order twice.`);
     seen.add(item.id);
     if (!item.active) throw new ValidationError(`${item.name} is inactive and can't be ordered.`);
-    const places = UNIT_DECIMALS[item.unit];
+    const places = COUNTED_DECIMALS[item.unit];
     const quantity = parseQuantity(line.quantity, places, { zero: false });
-    if (quantity === null) {
-      throw new ValidationError(
-        `${item.name}: enter more than 0 ${item.unit}, written like 12.5 or 0.5, with at most ${places} decimals.`,
-      );
-    }
+    if (quantity === null) throw new ValidationError(`${item.name}: enter more than 0 ${item.unit}, ${quantityWriting(places)}.`);
     return { stockItemId: item.id, quantity };
   });
   await tx.insert(purchaseOrderLine).values(

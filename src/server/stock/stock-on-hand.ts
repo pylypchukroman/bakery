@@ -13,7 +13,8 @@ import { type StockItemKind, type StockUnit } from "./values";
 // delivered after that count's date and up to today, multiplied through Recipes. The arithmetic
 // lives in levels.ts, shared with the Purchase List so the two pages can't disagree.
 //
-// "Used since" is rounded once to the unit's display decimals and "on hand" is the count plus
+// "Used since" is rounded once to the unit's display decimals ("each" rounded up to whole pieces,
+// so 0.72 eggs used is 1 egg) and "on hand" is the count plus
 // received minus that rounded figure, so the numbers on screen always add up (received quantities
 // are already at the unit's decimals). Whether the Stock Item is short is decided before rounding.
 //

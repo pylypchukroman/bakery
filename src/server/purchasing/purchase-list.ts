@@ -7,11 +7,12 @@ import {
   listStockItems,
   listStockLevels,
   plainDecimal,
-  UNIT_DECIMALS,
+  COUNTED_DECIMALS,
   type StockLevel,
   type StockUnit,
 } from "../stock";
 import { firstOrderableDelivery, nextDeliveryAfter } from "./deliveries";
+import { overduePurchaseOrders, type OverduePurchaseOrder } from "./purchase-orders";
 import { listSuppliers, orderDeadline, type Supplier } from "./suppliers";
 import { PURCHASING_ROLES } from "./values";
 
@@ -23,13 +24,17 @@ import { PURCHASING_ROLES } from "./values";
 // run to the day before D2: Stock on Hand today − Demand × Recipe from tomorrow to the day before
 // D2 + open Purchase Orders expected from today to the day before D2 (an overdue one adds nothing).
 // The order is Safety Stock − that, when positive, rounded up to whole packs; with no pack size,
-// rounded up to the unit's decimals. Usage is taken exactly, before any rounding, so a shortage
+// rounded up to the unit's decimals (whole pieces for "each"). Usage is taken exactly, before any
+// rounding, except that an "each" Stock Item is used up in whole pieces (levels.ts), so a shortage
 // smaller than the display still orders the smallest quantity shown.
 //
 // Stock Items with no preferred Supplier, or whose Supplier has no delivery days or is inactive
 // (it can't be ordered from), go in the "No Supplier" group with their shortfall at the end of the
 // 7-day horizon, the same day Projected Stock on Hand runs to. Stock Items never counted are
 // listed as needing a count, never given a made-up quantity. Inactive Stock Items are left out.
+//
+// An open Purchase Order whose expected date has passed counts for nothing (ADR-0005), but a line
+// whose Stock Item is on one names it, so the bakery receives or deletes it rather than ordering twice.
 
 /** One Stock Item to order: the quantity in its unit, and in packs when it has a pack size. */
 export type PurchaseListLine = {
@@ -41,6 +46,12 @@ export type PurchaseListLine = {
   /** Number of packs, or null without a pack size. */
   packs: number | null;
   packSize: string | null;
+  /**
+   * The Stock Item's lines on overdue open Purchase Orders (expected before today, not received), by
+   * expected date; left out when there are none. They count for nothing above, so the bakery should
+   * receive or delete them.
+   */
+  overdue?: OverduePurchaseOrder[];
 };
 
 /** What to order from one Supplier for D1, to last until D2. */
@@ -90,6 +101,8 @@ export async function getPurchaseList(ctx: RequestContext, now: Date): Promise<P
     if (delivery) untilByStockItem.set(item.id, addDays(delivery.d2, -1));
   }
   const levels = (await listStockLevels(ctx, { today, now, until: horizonEnd, untilByStockItem })).filter((l) => l.active);
+  const overdue = await overduePurchaseOrders(ctx, today);
+  const toLine = (level: StockLevel) => orderFor(level).map((line) => withOverdue(line, overdue.get(level.stockItemId)));
 
   const suppliers: PurchaseListGroup[] = [];
   for (const { supplier, d1, d2 } of deliveries.values()) {
@@ -116,14 +129,19 @@ export async function getPurchaseList(ctx: RequestContext, now: Date): Promise<P
   };
 }
 
+/** A line with the Stock Item's overdue Purchase Orders, when it has any. */
+function withOverdue(line: PurchaseListLine, overdue: OverduePurchaseOrder[] | undefined): PurchaseListLine {
+  return overdue ? { ...line, overdue } : line;
+}
+
 /** The order for one counted Stock Item, as a one-line list; empty when it has enough or was never counted. */
-function toLine(level: StockLevel): PurchaseListLine[] {
+function orderFor(level: StockLevel): PurchaseListLine[] {
   if (level.count === null) return [];
   // Safety Stock − (held + on order − usage), exactly.
   const shortfall = Dec.parse(level.safetyStock).minus(Dec.parse(level.heldAtUntil)).plus(Dec.parse(level.usedToUntilExact));
   if (shortfall.units <= BigInt(0)) return [];
   const base = { stockItemId: level.stockItemId, name: level.name, unit: level.unit, packSize: level.packSize && plainDecimal(level.packSize) };
-  if (level.packSize === null) return [{ ...base, quantity: shortfall.ceilTo(UNIT_DECIMALS[level.unit]).toString(), packs: null }];
+  if (level.packSize === null) return [{ ...base, quantity: shortfall.ceilTo(COUNTED_DECIMALS[level.unit]).toString(), packs: null }];
   const pack = Dec.parse(level.packSize);
   const packs = shortfall.ceilDiv(pack);
   return [{ ...base, quantity: pack.times(packs).toString(), packs: Number(packs) }];

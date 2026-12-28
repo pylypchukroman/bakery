@@ -162,7 +162,7 @@ describe("purchasing: receiving Purchase Orders", () => {
     ).rejects.toThrow(new ValidationError("The received date can't be in the future."));
     await expect(
       createReceivedPurchaseOrder(admin, { supplierId: market.id, lines: [{ stockItemId: eggs.id, quantity: "0" }] }, SUNDAY_MORNING),
-    ).rejects.toThrow(new ValidationError("Eggs: enter more than 0 each, written like 12.5 or 0.5, with at most 2 decimals."));
+    ).rejects.toThrow(new ValidationError("Eggs: enter more than 0 each, as a whole number."));
 
     expect(await listOpenPurchaseOrders(admin)).toEqual([]);
     expect(await listReceivedPurchaseOrders(admin)).toEqual([
@@ -192,6 +192,10 @@ describe("purchasing: receiving refusals, access and tenancy", () => {
       [[{ stockItemId: bags.id, quantity: "500" }], flourMessage],
       [[{ stockItemId: flour.id, quantity: "-1" }, { stockItemId: bags.id, quantity: "500" }], flourMessage],
       [[{ stockItemId: flour.id, quantity: "1.0005" }, { stockItemId: bags.id, quantity: "500" }], flourMessage],
+      [
+        [{ stockItemId: flour.id, quantity: "50" }, { stockItemId: bags.id, quantity: "499.5" }],
+        "Bags: enter the quantity received in each, 0 or more, as a whole number.",
+      ],
       [
         [{ stockItemId: flour.id, quantity: "50" }, { stockItemId: bags.id, quantity: "500" }, { stockItemId: yeast.id, quantity: "1" }],
         "Only the Stock Items on the Purchase Order can be received.",

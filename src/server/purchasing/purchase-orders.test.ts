@@ -132,7 +132,7 @@ describe("purchasing: Purchase Order refusals", () => {
       [[{ stockItemId: flour.id, quantity: "-2" }], "Flour: enter more than 0 kg, written like 12.5 or 0.5, with at most 3 decimals."],
       [[{ stockItemId: flour.id, quantity: "" }], "Flour: enter more than 0 kg, written like 12.5 or 0.5, with at most 3 decimals."],
       [[{ stockItemId: flour.id, quantity: "1.0005" }], "Flour: enter more than 0 kg, written like 12.5 or 0.5, with at most 3 decimals."],
-      [[{ stockItemId: bags.id, quantity: "1.005" }], "Bags: enter more than 0 each, written like 12.5 or 0.5, with at most 2 decimals."],
+      [[{ stockItemId: bags.id, quantity: "1.5" }], "Bags: enter more than 0 each, as a whole number."],
       [[{ stockItemId: yeast.id, quantity: "1" }], "Yeast is inactive and can't be ordered."],
     ];
     for (const [lines, message] of refusals) {

@@ -119,9 +119,9 @@ describe("stock: Stock Counts", () => {
         new ValidationError("Butter: enter 0 or more kg, written like 12.5 or 0.5, with at most 3 decimals."),
       );
     }
-    await expect(refused(bags.id, "1.005")).rejects.toThrow(
-      new ValidationError("Bread bags: enter 0 or more each, written like 12.5 or 0.5, with at most 2 decimals."),
-    );
+    for (const bad of ["1.5", "1.005", "-1"]) {
+      await expect(refused(bags.id, bad)).rejects.toThrow(new ValidationError("Bread bags: enter 0 or more each, as a whole number."));
+    }
     expect(await listStockCounts(admin)).toEqual([]);
     expect(await latest(admin)).toEqual([]);
   });
