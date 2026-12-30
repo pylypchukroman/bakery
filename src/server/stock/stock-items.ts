@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
-import { cleanName, isUniqueViolation, nameKey } from "../catalog/names";
+import { cleanName, isForeignKeyViolation, isUniqueViolation, nameKey } from "../catalog/names";
 import { getDb, type Queryable } from "../db/client";
-import { stockItem, supplier } from "../db/schema";
+import { purchaseOrderLine, stockCountLine, stockItem, supplier } from "../db/schema";
 import { NotFoundError, ValidationError } from "../errors";
 import { ROLES } from "../organizations/roles";
 import { assertNotInRecipes } from "../recipes";
@@ -141,6 +141,39 @@ export async function deactivateStockItem(ctx: RequestContext, id: string): Prom
 export async function reactivateStockItem(ctx: RequestContext, id: string): Promise<StockItem> {
   requireRole(ctx, "org_admin");
   return update(ctx, id, { active: true });
+}
+
+/**
+ * Deletes the Stock Item for good. Refused while any Recipe, Stock Count or Purchase Order
+ * has it, so stock history stays as it was.
+ */
+export async function deleteStockItem(ctx: RequestContext, id: string): Promise<void> {
+  requireRole(ctx, "org_admin");
+  const { name } = await read(ctx, id);
+  try {
+    await getDb().transaction(async (tx) => {
+      await assertNotInRecipes(tx, ctx, { componentKind: "stock_item", componentId: id, name }, "deleting");
+      const [counted] = await tx
+        .select({ id: stockCountLine.id })
+        .from(stockCountLine)
+        .where(and(eq(stockCountLine.organizationId, ctx.organizationId), eq(stockCountLine.stockItemId, id)))
+        .limit(1);
+      if (counted) throw new ValidationError(`${name} is in a Stock Count, so it can't be deleted.`);
+      const [ordered] = await tx
+        .select({ id: purchaseOrderLine.id })
+        .from(purchaseOrderLine)
+        .where(and(eq(purchaseOrderLine.organizationId, ctx.organizationId), eq(purchaseOrderLine.stockItemId, id)))
+        .limit(1);
+      if (ordered) throw new ValidationError(`${name} is on a Purchase Order, so it can't be deleted.`);
+      await tx.delete(stockItem).where(own(ctx, id));
+    });
+  } catch (error) {
+    // A Stock Count or Purchase Order saved between the check and the delete: the database keeps the Stock Item.
+    if (isForeignKeyViolation(error)) {
+      throw new ValidationError(`${name} is in a Stock Count or on a Purchase Order, so it can't be deleted.`);
+    }
+    throw error;
+  }
 }
 
 /**

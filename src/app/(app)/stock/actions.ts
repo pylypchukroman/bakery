@@ -7,7 +7,7 @@ import { requirePageContext } from "@/server/page-context";
 import type { RequestContext } from "@/server/request-context";
 import {
   createStockItem,
-  deactivateStockItem,
+  deleteStockItem,
   reactivateStockItem,
   renameStockItem,
   setStockItemKind,
@@ -39,7 +39,7 @@ const purchasing = z.object({
   packSize: z.string(),
   safetyStock: z.string(),
 });
-const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
+const idOnly = z.object({ id: z.string() });
 
 export async function createStockItemAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
   return run((ctx) => createStockItem(ctx, parseForm(created, form)));
@@ -59,11 +59,13 @@ export async function setStockItemKindAction(_prev: ActionResult, form: FormData
   });
 }
 
-export async function setStockItemActiveAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => {
-    const { id, active } = parseForm(activeFlag, form);
-    return active === "true" ? reactivateStockItem(ctx, id) : deactivateStockItem(ctx, id);
-  });
+export async function reactivateStockItemAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => reactivateStockItem(ctx, parseForm(idOnly, form).id));
+}
+
+/** Deletes the Stock Item for good; refused while a Recipe, Stock Count or Purchase Order has it. */
+export async function deleteStockItemAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => deleteStockItem(ctx, parseForm(idOnly, form).id));
 }
 
 /** An empty Supplier or pack size means none. */
