@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { createOrganizationWithAdmin } from "../organizations";
-import { createSupplier, deactivateSupplier } from "../purchasing";
+import { createPurchaseOrder, createSupplier, deactivateSupplier } from "../purchasing";
 import { createPrep, savePrepRecipe } from "../recipes";
 import type { RequestContext } from "../request-context";
 import {
   createStockItem,
   deactivateStockItem,
+  deleteStockItem,
   getStockItem,
   listStockItems,
   reactivateStockItem,
   renameStockItem,
+  saveStockCount,
   setStockItemKind,
   setStockItemPurchasing,
 } from ".";
@@ -296,5 +298,71 @@ describe("stock: Stock Item purchasing settings", () => {
       packSize: "25",
       safetyStock: "10",
     });
+  });
+});
+
+describe("stock: deleting a Stock Item", () => {
+  it("removes an unused Stock Item and frees its name", async () => {
+    const admin = await bakery();
+    const typo = await createStockItem(admin, { name: "Buter", kind: "ingredient", unit: "kg" });
+    await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+
+    await deleteStockItem(admin, typo.id);
+
+    expect((await listStockItems(admin)).map((s) => s.name)).toEqual(["Flour"]);
+    await expect(createStockItem(admin, { name: "Buter", kind: "ingredient", unit: "l" })).resolves.toMatchObject({ unit: "l" });
+  });
+
+  it("refuses one a Recipe uses, naming the Recipe's owner", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const levain = await createPrep(admin, { name: "Levain", type: "dough", yieldQuantity: "1", yieldUnit: "kg" });
+    await savePrepRecipe(admin, levain.id, {
+      yieldQuantity: "1",
+      lines: [{ componentKind: "stock_item", componentId: flour.id, quantity: "500" }],
+    });
+
+    await expect(deleteStockItem(admin, flour.id)).rejects.toThrow(
+      new ValidationError("Flour is used in the Recipes of Levain. Remove it from them before deleting it."),
+    );
+    expect(await getStockItem(admin, flour.id)).toMatchObject({ name: "Flour" });
+  });
+
+  it("refuses one in a Stock Count", async () => {
+    const admin = await bakery();
+    const salt = await createStockItem(admin, { name: "Salt", kind: "ingredient", unit: "kg" });
+    await saveStockCount(admin, { date: "2026-02-28", lines: [{ stockItemId: salt.id, quantity: "1" }] });
+
+    await expect(deleteStockItem(admin, salt.id)).rejects.toThrow(
+      new ValidationError("Salt is in a Stock Count, so it can't be deleted."),
+    );
+    expect(await getStockItem(admin, salt.id)).toMatchObject({ name: "Salt" });
+  });
+
+  it("refuses one on a Purchase Order", async () => {
+    const admin = await bakery();
+    const flour = await createStockItem(admin, { name: "Flour", kind: "ingredient", unit: "kg" });
+    const mill = await createSupplier(admin, { name: "Mill Co" });
+    await createPurchaseOrder(admin, {
+      supplierId: mill.id,
+      expectedDeliveryDate: "2026-03-02",
+      lines: [{ stockItemId: flour.id, quantity: "25" }],
+    });
+
+    await expect(deleteStockItem(admin, flour.id)).rejects.toThrow(
+      new ValidationError("Flour is on a Purchase Order, so it can't be deleted."),
+    );
+    expect(await getStockItem(admin, flour.id)).toMatchObject({ name: "Flour" });
+  });
+
+  it("production and baker can't delete, and another Organization's Stock Item reads as not found", async () => {
+    const { ctxA, ctxB } = await twoBakeries();
+    const butter = await createStockItem(ctxA, { name: "Butter", kind: "ingredient", unit: "kg" });
+
+    for (const role of ["production", "baker"] as const) {
+      await expect(deleteStockItem({ ...ctxA, role }, butter.id)).rejects.toThrow(ForbiddenError);
+    }
+    await expect(deleteStockItem(ctxB, butter.id)).rejects.toThrow(NotFoundError);
+    expect(await getStockItem(ctxA, butter.id)).toMatchObject({ name: "Butter" });
   });
 });

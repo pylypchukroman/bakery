@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, type ReactNode } from "react";
+import { DeleteButton } from "@/components/delete-button";
 import { StatusText } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,8 +13,9 @@ import { ActiveBadge } from "@/components/active-badge";
 import { STOCK_ITEM_KIND_LABELS, STOCK_ITEM_KINDS, STOCK_UNITS } from "@/server/stock/values";
 import {
   createStockItemAction,
+  deleteStockItemAction,
+  reactivateStockItemAction,
   renameStockItemAction,
-  setStockItemActiveAction,
   setStockItemKindAction,
   setStockItemPurchasingAction,
 } from "./actions";
@@ -88,8 +90,9 @@ export function StockItemRow({
   const [renameError, rename, renaming] = useActionState(renameStockItemAction, null);
   const [kindError, setKind, settingKind] = useActionState(setStockItemKindAction, null);
   const [purchasingError, setPurchasing, settingPurchasing] = useActionState(setStockItemPurchasingAction, null);
-  const [toggleError, toggle, toggling] = useActionState(setStockItemActiveAction, null);
-  const error = renameError ?? kindError ?? purchasingError ?? toggleError;
+  const [reactivateError, reactivate, reactivating] = useActionState(reactivateStockItemAction, null);
+  const [deleteError, remove, deleting] = useActionState(deleteStockItemAction, null);
+  const error = renameError ?? kindError ?? purchasingError ?? reactivateError ?? deleteError;
   const formId = `purchasing-${item.id}`;
   const options =
     item.supplierId && item.supplierName && !suppliers.some((s) => s.id === item.supplierId)
@@ -168,13 +171,23 @@ export function StockItemRow({
         <ActiveBadge active={item.active} />
       </TableCell>
       <TableCell>
-        <form action={toggle}>
-          <input type="hidden" name="id" value={item.id} />
-          <input type="hidden" name="active" value={String(!item.active)} />
-          <Button type="submit" variant="outline" disabled={toggling}>
-            {item.active ? "Deactivate" : "Reactivate"}
-          </Button>
-        </form>
+        <div className="flex gap-2">
+          {!item.active && (
+            <form action={reactivate}>
+              <input type="hidden" name="id" value={item.id} />
+              <Button type="submit" variant="outline" disabled={reactivating}>
+                Reactivate
+              </Button>
+            </form>
+          )}
+          <DeleteButton
+            id={item.id}
+            name={item.name}
+            explanation="The Stock Item is removed for good. One in a Recipe, a Stock Count or a Purchase Order can't be deleted."
+            action={remove}
+            pending={deleting}
+          />
+        </div>
       </TableCell>
     </TableRow>
   );

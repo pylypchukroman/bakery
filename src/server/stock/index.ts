@@ -1,6 +1,7 @@
 export {
   createStockItem,
   deactivateStockItem,
+  deleteStockItem,
   getStockItem,
   listStockItems,
   reactivateStockItem,
