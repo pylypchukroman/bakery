@@ -7,7 +7,6 @@ import { requirePageContext } from "@/server/page-context";
 import { savePrepStages } from "@/server/production";
 import {
   createPrepWithRecipe,
-  deactivatePrep,
   deletePrep,
   editPrep,
   reactivatePrep,
@@ -38,7 +37,6 @@ async function run(operation: (ctx: RequestContext) => Promise<unknown>): Promis
 const created = z.object({ name: z.string(), type: z.string(), yieldQuantity: z.string(), yieldUnit: z.string() });
 const edited = z.object({ id: z.string(), name: z.string(), type: z.string() });
 const yieldSet = z.object({ id: z.string(), yieldQuantity: z.string() });
-const activeFlag = z.object({ id: z.string(), active: z.enum(["true", "false"]) });
 const idOnly = z.object({ id: z.string() });
 
 /** Creates a Prep with its whole Recipe, from the New Prep pop-up. */
@@ -61,11 +59,8 @@ export async function setPrepYieldAction(_prev: ActionResult, form: FormData): P
   });
 }
 
-export async function setPrepActiveAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  return run((ctx) => {
-    const { id, active } = parseForm(activeFlag, form);
-    return active === "true" ? reactivatePrep(ctx, id) : deactivatePrep(ctx, id);
-  });
+export async function reactivatePrepAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return run((ctx) => reactivatePrep(ctx, parseForm(idOnly, form).id));
 }
 
 /** Deletes the Prep for good; refused while any Recipe uses it. */

@@ -14,7 +14,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import type { Prep } from "@/server/recipes";
 import { PREP_TYPE_NAMES, PREP_TYPES, type PrepType, type RecipeComponent } from "@/server/recipes/values";
 import { STOCK_UNITS } from "@/server/stock/values";
-import { createPrepWithRecipeAction, deletePrepAction, editPrepAction, setPrepActiveAction, setPrepYieldAction } from "./actions";
+import { createPrepWithRecipeAction, deletePrepAction, editPrepAction, reactivatePrepAction, setPrepYieldAction } from "./actions";
 
 /** New Prep: a pop-up taking the Prep's name, type and yield with its whole Recipe, saved together. */
 export function NewPrepDialog({ components }: { components: RecipeComponent[] }) {
@@ -54,9 +54,9 @@ export function NewPrepDialog({ components }: { components: RecipeComponent[] })
 export function PrepRow({ prep }: { prep: Prep }) {
   const [editError, edit, editing] = useActionState(editPrepAction, null);
   const [yieldError, setYield, settingYield] = useActionState(setPrepYieldAction, null);
-  const [toggleError, toggle, toggling] = useActionState(setPrepActiveAction, null);
+  const [reactivateError, reactivate, reactivating] = useActionState(reactivatePrepAction, null);
   const [deleteError, remove, deleting] = useActionState(deletePrepAction, null);
-  const error = editError ?? yieldError ?? toggleError ?? deleteError;
+  const error = editError ?? yieldError ?? reactivateError ?? deleteError;
   return (
     <TableRow>
       <TableCell>
@@ -98,13 +98,14 @@ export function PrepRow({ prep }: { prep: Prep }) {
               Save
             </Button>
           </form>
-          <form action={toggle}>
-            <input type="hidden" name="id" value={prep.id} />
-            <input type="hidden" name="active" value={String(!prep.active)} />
-            <Button type="submit" variant="outline" disabled={toggling}>
-              {prep.active ? "Deactivate" : "Reactivate"}
-            </Button>
-          </form>
+          {!prep.active && (
+            <form action={reactivate}>
+              <input type="hidden" name="id" value={prep.id} />
+              <Button type="submit" variant="outline" disabled={reactivating}>
+                Reactivate
+              </Button>
+            </form>
+          )}
           <DeleteButton
             id={prep.id}
             name={prep.name}
